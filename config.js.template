@@ -1,3 +1,6 @@
 exports.email = 'EMAIL ADDRESS';
 exports.epass = 'EMAIL PASSWORD';
 exports.url = 'DATABASE URL';
+// Public base URL used in email links, e.g. https://santa.example.com (no trailing slash needed).
+// Can be overridden with the FLUFFY_SITE_BASE_URL environment variable.
+exports.siteBaseUrl = 'SITE BASE URL';

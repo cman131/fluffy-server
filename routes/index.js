@@ -2,6 +2,8 @@ var express = require('express');
 var router = express.Router();
 const ObjectId = require('mongodb').ObjectId;
 const mailer = require('../services/mailer');
+const emailNotes = require('../services/email-notes');
+const siteUrl = require('../services/site-url');
 const { isValidEventCode } = require('../services/event-code');
 const { closeClient, sendServerError } = require('../services/server-error');
 
@@ -731,7 +733,13 @@ router.post('/report-shipping', function(req, res) {
         const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
         const config = require('../config');
         const message = `Your secret santa package has been shipped! Keep an eye out for it. ${additionalInfo}`;
-        const footer = `And make sure you report it as received on the site once you have it: ${config.siteBaseUrl}/manage?code=${temp.code}`;
+        let footer;
+        try {
+          footer = emailNotes.buildReceivedNote(siteUrl.resolveSiteBaseUrl({ config }), temp.code);
+        } catch (noteErr) {
+          console.log('email not sent: ' + noteErr.message);
+          return;
+        }
         sendCustomEmail(config, temp.code, receivingParticipant, message, undefined, footer);
       });
     }
@@ -912,7 +920,16 @@ function hasValidPairings(participants) {
 }
 
 function sendCustomEmail(config, eventCode, recipient, message, recipientName = undefined, additionalNote = undefined) {
-  const messageFooter = !!additionalNote ? `\n\n\nNOTE: ${additionalNote}` : `\n\n\nNOTE: Do not reply to this email. Instead use the site to send a message back: ${config.siteBaseUrl}/manage?code=${eventCode}`;
+  let note = additionalNote;
+  if (!note) {
+    try {
+      note = emailNotes.buildReplyNote(siteUrl.resolveSiteBaseUrl({ config }), eventCode);
+    } catch (noteErr) {
+      console.log('email not sent: ' + noteErr.message);
+      return;
+    }
+  }
+  const messageFooter = `\n\n\nNOTE: ${note}`;
   console.log(message + messageFooter);
   mailer.sendMails(config, [{
     text: message + messageFooter,
