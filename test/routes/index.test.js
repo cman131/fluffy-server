@@ -331,6 +331,16 @@ describe('routes/index', () => {
   });
 
   describe('event code validation', () => {
+    it('GET /create limits the code field to the server-side rules', async () => {
+      const res = await request(app).get('/create');
+      const tag = res.text.match(/<input[^>]*id="code"[^>]*>/)[0];
+      expect(res.status).toBe(200);
+      expect(tag).toContain('minlength="3"');
+      expect(tag).toContain('maxlength="12"');
+      expect(tag).toContain('pattern="\\w{3,12}"');
+      expect(tag).toContain('title=');
+    });
+
     it('POST /register rejects an unanchored code', async () => {
       const res = await request(app)
         .post('/register')

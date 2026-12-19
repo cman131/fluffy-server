@@ -3,7 +3,12 @@ var router = express.Router();
 const mailer = require('../services/mailer');
 const emailNotes = require('../services/email-notes');
 const siteUrl = require('../services/site-url');
-const { isValidEventCode } = require('../services/event-code');
+const {
+  isValidEventCode,
+  EVENT_CODE_MIN_LENGTH,
+  EVENT_CODE_MAX_LENGTH,
+  EVENT_CODE_HTML_PATTERN
+} = require('../services/event-code');
 const { sendServerError } = require('../services/server-error');
 const { noticeFromQuery } = require('../services/manage-notice');
 const { loadConfig } = require('../services/app-config');
@@ -30,6 +35,9 @@ router.get('/create', function(req, res, next) {
   result.name = req.query.name || '';
   result.code = req.query.code || '';
   result.description = req.query.description || '';
+  result.codeMinLength = EVENT_CODE_MIN_LENGTH;
+  result.codeMaxLength = EVENT_CODE_MAX_LENGTH;
+  result.codePattern = EVENT_CODE_HTML_PATTERN;
   if(req.query.failure) {
     result.failure = true;
     result.message = req.query.message || 'Issue Unknown. Contact admin.';

@@ -13,8 +13,8 @@ block content
       li
         label(for='code') Event Code
           span.required(aria-hidden='true') *
-        p.field-hint(id='code-hint') Used by others to register for your event
-        input.field-long(name='code', type='text', id='code', value=code, required=true, autocomplete='off', aria-describedby='code-hint')
+        p.field-hint(id='code-hint') Used by others to register for your event (#{codeMinLength}-#{codeMaxLength} letters, numbers or underscores)
+        input.field-long(name='code', type='text', id='code', value=code, required=true, minlength=codeMinLength, maxlength=codeMaxLength, pattern=codePattern, title=codeMinLength + '-' + codeMaxLength + ' letters, numbers or underscores', autocomplete='off', aria-describedby='code-hint')
       li
         label(for='passwd') Event Password
           span.required(aria-hidden='true') *
