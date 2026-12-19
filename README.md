@@ -110,5 +110,9 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    curl -I https://{DOMAIN}/stylesheets/style.css
    ```
 
-Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server` as your personal user (it uses
-`sudo` only for `systemctl`).
+Later updates: run `/srv/fluffy-server/deploy/deploy.sh` as your personal user, from any
+directory (it uses `sudo` for `systemctl`, `chown` and `journalctl`). It pulls, runs `npm ci`,
+fixes permissions, restarts the service, then polls `http://127.0.0.1:<PORT>/` (the port is read
+from the systemd unit) for up to 15 seconds. If the app doesn't respond, it prints the recent
+service logs and exits non-zero. Any failure prints the `git reset --hard <previous commit>`
+command to roll back; the script never rolls back on its own.
