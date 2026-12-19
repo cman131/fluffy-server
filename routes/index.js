@@ -1,17 +1,21 @@
 var express = require('express');
 var router = express.Router();
 const ObjectId = require('mongodb').ObjectId;
+const { isValidEventCode } = require('../services/event-code');
+const { closeClient, sendServerError } = require('../services/server-error');
+
+const DB_NAME = 'secretsanta';
 
 function databaseConnection(req, dbFunction) {
   var config = require('../config');
   var MongoClient = req.db;
   MongoClient.connect(config.url, (err, client) => {
     try {
-      dbFunction(err, client, err ? undefined : client.db('secretsanta'));
+      dbFunction(err, client, err ? undefined : client.db(DB_NAME));
     }
-    catch(err) {
-      console.log(err);
-      client.close();
+    catch(e) {
+      closeClient(client);
+      sendServerError(req.res, e);
     }
   });
 };
@@ -43,7 +47,7 @@ router.post('/createevent', function(req, res) {
      '&passwd='+encodeURIComponent(req.body.passwd || '')+
      '&description='+encodeURIComponent(req.body.description || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/create?failure=true&message=Invalid event code.'+
      '&name='+encodeURIComponent(req.body.name || '')+
@@ -64,17 +68,11 @@ router.post('/createevent', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      console.log(err);
-      client.close();
-      res.redirect('/create?failure=true'+
-       '&name='+encodeURIComponent(req.body.name || '')+
-       '&code='+encodeURIComponent(req.body.code || '')+
-       '&passwd='+encodeURIComponent(req.body.passwd || '')+
-       '&description='+encodeURIComponent(req.body.description || ''));
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbeve = db.collection('events');
-      dbeve.count({code: temp.code}, function(err, count) {
+      dbeve.countDocuments({code: temp.code}, function(err, count) {
         if(err || count > 0) {
           console.log(err);
           client.close();
@@ -85,7 +83,7 @@ router.post('/createevent', function(req, res) {
            '&description='+encodeURIComponent(req.body.description || ''));
           return;
         } else {
-          var cursor = dbeve.insert(temp, function(err) {
+          var cursor = dbeve.insertOne(temp, function(err) {
             console.log('Successfully created: ' + temp.name);
             client.close();
             res.redirect('/manage?iscreation=true&code='+temp.code);
@@ -141,7 +139,7 @@ router.post('/message-santa', function(req, res) {
      '&email='+encodeURIComponent(req.body.email || '')+
      '&code='+encodeURIComponent(req.body.code || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/message-santa?failure=true&message=Unrecognized event code.'+
      '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
@@ -159,7 +157,7 @@ router.post('/message-santa', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbeve = db.collection('events');
@@ -213,7 +211,7 @@ router.post('/message-participant', function(req, res) {
      '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
      '&code='+encodeURIComponent(req.body.code || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/message-participant?failure=true&message=Unrecognized event code.'+
      '&recipient='+encodeURIComponent(req.body.recipient || '')+
@@ -231,7 +229,7 @@ router.post('/message-participant', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbpar = db.collection('participants');
@@ -263,21 +261,33 @@ router.post('/message-participant', function(req, res) {
 });
 
 function getParticipants(code, req, res, func) {
+  if (!isValidEventCode(code)) {
+    res.status(404).send({status: 404});
+    return;
+  }
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      console.log(err);
-      client.close();
+      sendServerError(res, err);
       return;
     }
     db.collection('events').find({code: code}).toArray(function(err, events) {
+      if (err) {
+        closeClient(client);
+        sendServerError(res, err);
+        return;
+      }
       if(events.length <= 0) {
-        res.send({status: 404});
+        res.status(404).send({status: 404});
         client.close();
         return;
       }
       db.collection('participants').find({code: code}).toArray((err, docs) => {
-        func(err, docs);
         client.close();
+        if (err) {
+          sendServerError(res, err);
+          return;
+        }
+        func(err, docs);
       });
     });
   });
@@ -315,27 +325,42 @@ router.get('/registration', function(req, res, next) {
 });
 
 router.get('/update-registration', function(req, res, next) {
-  var code = req.query.code.toUpperCase();
+  var code = String(req.query.code || '').toUpperCase();
   var participantId = req.query.participant_id;
+  if (!isValidEventCode(code)) {
+    res.status(400).send({ status: 400, message: 'Invalid event code.' });
+    return;
+  }
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      console.log(err);
-      client.close();
+      sendServerError(res, err);
       return;
     }
     db.collection('events').find({code: code}).toArray(function(err, events) {
+      if (err) {
+        closeClient(client);
+        sendServerError(res, err);
+        return;
+      }
       if(events.length <= 0) {
-        res.send({ status: 404 });
+        res.status(404).send({ status: 404 });
         client.close();
         return;
       }
       else if (!!events[0].santaAssignments) {
-        res.send({ status: 400, message: 'Event has already begun.' });
+        res.status(400).send({ status: 400, message: 'Event has already begun.' });
+        client.close();
+        return;
       }
       db.collection('participants').find({code: code}).toArray(function(err, docs) {
+        if (err) {
+          closeClient(client);
+          sendServerError(res, err);
+          return;
+        }
         const participants = docs.filter(par => par._id == participantId);
         if (participants.length <= 0) {
-          res.send({ status: 404 });
+          res.status(404).send({ status: 404 });
           client.close();
           return;
         }
@@ -383,7 +408,7 @@ router.post('/update-registration', function(req, res) {
      '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
      '&code='+encodeURIComponent(req.body.code || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
      '&name='+encodeURIComponent(req.body.name || '')+
@@ -407,12 +432,12 @@ router.post('/update-registration', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbpar = db.collection('participants');
       var dbeve = db.collection('events');
-      dbeve.count({code: temp.code}, function(err, count) {
+      dbeve.countDocuments({code: temp.code}, function(err, count) {
         if(err || count <= 0) {
           console.log(err);
           client.close();
@@ -444,7 +469,7 @@ router.post('/update-registration', function(req, res) {
             '&code='+encodeURIComponent(req.body.code || ''));
             return;
           } else {
-            dbpar.update({ _id: ObjectId(results[0]._id), code: temp.code }, {$set: temp}, function(err) {
+            dbpar.updateOne({ _id: ObjectId(results[0]._id), code: temp.code }, {$set: temp}, function(err) {
               console.log('Successfully added: ' + temp.name);
               client.close();
               res.redirect('/manage?isupdated=true&code='+temp.code);
@@ -457,24 +482,33 @@ router.post('/update-registration', function(req, res) {
 });
 
 router.get('/manage', function(req, res, next) {
-  if(!req.query.code || !validateCode(req.query.code)) {
+  if(!req.query.code || !isValidEventCode(req.query.code)) {
     res.render('choose', {title: 'Choose Event'});
     return;
   }
   var code = req.query.code.toUpperCase();
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      console.log(err);
-      client?.close();
+      sendServerError(res, err);
       return;
     }
     db.collection('events').find({code: code}).toArray(function(err, events) {
+      if (err) {
+        closeClient(client);
+        sendServerError(res, err);
+        return;
+      }
       if(events.length <= 0) {
         res.render('choose', {title: 'Choose Event', failure: true});
         client.close();
         return;
       }
       db.collection('participants').find({code: code}).toArray(function(err, docs) {
+        if (err) {
+          closeClient(client);
+          sendServerError(res, err);
+          return;
+        }
         res.render('manage', {
           title: events[0].name + ' - Secret Santa Event',
           participants: docs,
@@ -491,8 +525,8 @@ router.get('/manage', function(req, res, next) {
 });
 
 router.get('/event-participants-list/:code', function(req, res) {
-  if(!req.params.code || !validateCode(req.params.code)) {
-    res.send({status: 404});
+  if(!req.params.code || !isValidEventCode(req.params.code)) {
+    res.status(404).send({status: 404});
     return;
   }
   var code = req.params.code.toUpperCase();
@@ -520,7 +554,7 @@ router.post('/register', function(req, res) {
      '&code='+encodeURIComponent(req.body.code || '')+
      '&interests='+encodeURIComponent(req.body.interests || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/registration?failure=true&message=Unrecognized event code.'+
      '&name='+encodeURIComponent(req.body.name || '')+
@@ -544,12 +578,12 @@ router.post('/register', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbpar = db.collection('participants');
       var dbeve = db.collection('events');
-      dbeve.count({code: temp.code}, function(err, count) {
+      dbeve.countDocuments({code: temp.code}, function(err, count) {
         if(err || count <= 0) {
           console.log(err);
           client.close();
@@ -571,7 +605,7 @@ router.post('/register', function(req, res) {
           
           const person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
           if(!person) {
-            dbpar.insert(temp, function(err) {
+            dbpar.insertOne(temp, function(err) {
               console.log('Successfully added: ' + temp.name);
               client.close();
               res.redirect('/manage?isaddition=true&code='+temp.code);
@@ -612,7 +646,7 @@ router.post('/report-shipping', function(req, res) {
      '&code='+encodeURIComponent(req.body.code || '')+
      '&deliveryestimate='+encodeURIComponent(req.body.deliveryestimate || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
      '&recipient='+encodeURIComponent(req.body.recipient || '')+
@@ -633,7 +667,7 @@ router.post('/report-shipping', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbpar = db.collection('participants');
@@ -687,7 +721,7 @@ router.post('/report-shipping', function(req, res) {
           estimatedDeliveryDate: temp.estimatedDeliveryDate
         };
         console.log(updateBody)
-        dbpar.update({_id: ObjectId(receivingParticipant._id), code: temp.code}, { $set: updateBody }, function(err) {
+        dbpar.updateOne({_id: ObjectId(receivingParticipant._id), code: temp.code}, { $set: updateBody }, function(err) {
           console.log('Successfully shipped: ' + temp.recipient);
           client.close();
           res.redirect('/manage?isshipped=true&code='+temp.code);
@@ -729,7 +763,7 @@ router.post('/report-received', function(req, res) {
      '&email='+encodeURIComponent(req.body.email || '')+
      '&code='+encodeURIComponent(req.body.code || ''));
     return;
-  } else if(!validateCode(req.body.code)) {
+  } else if(!isValidEventCode(req.body.code)) {
     console.log('Not added. Invalid Code.');
     res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
      '&email='+encodeURIComponent(req.body.email || '')+
@@ -744,12 +778,12 @@ router.post('/report-received', function(req, res) {
 
   databaseConnection(req, (err, client, db) => {
     if (err) {
-      throw err;
+      sendServerError(res, err);
     } else {
       console.log("successfully connected to the database");
       var dbpar = db.collection('participants');
       var dbeve = db.collection('events');
-      dbeve.count({code: temp.code}, function(err, count) {
+      dbeve.countDocuments({code: temp.code}, function(err, count) {
         if(err || count <= 0) {
           console.log(err);
           client.close();
@@ -778,7 +812,7 @@ router.post('/report-received', function(req, res) {
             res.redirect('/report-received?failure=true&message=Your gift has not yet shipped.&code='+temp.code+'&email='+temp.email);
             return;
           } else {
-            dbpar.update({ _id: ObjectId(person._id), giftShipped: true, code: temp.code }, { $set: { giftReceived: true } }, function(err) {
+            dbpar.updateOne({ _id: ObjectId(person._id), giftShipped: true, code: temp.code }, { $set: { giftReceived: true } }, function(err) {
               console.log('Successfully received gift: ' + temp.email);
               client.close();
               res.redirect('/manage?isreceived=true&code='+temp.code);
@@ -791,16 +825,24 @@ router.post('/report-received', function(req, res) {
 });
 
 router.post('/start', function(req, res) {
-  if(!req.query.code || !validateCode(req.query.code) || !req.body.passwd) {
-    res.send({ status: 401, body: {} });
+  if(!req.query.code || !isValidEventCode(req.query.code) || !req.body.passwd) {
+    res.status(401).send({ status: 401, body: {} });
     return;
   }
   var config = require('../config');
   var code = req.query.code.toUpperCase();
+  var passwd = String(req.body.passwd);
   databaseConnection(req, (err, client, db) => {
-    db.collection('events').find({code: code, passwd: req.body.passwd}).toArray(function(err, events) {
-      if(err || !events || events.length <= 0) {
-        res.send({ status: 401, body: {} });
+    if (err) {
+      sendServerError(res, err);
+      return;
+    }
+    db.collection('events').find({code: code, passwd: passwd}).toArray(function(err, events) {
+      if (err) {
+        closeClient(client);
+        sendServerError(res, err);
+      } else if(!events || events.length <= 0) {
+        res.status(401).send({ status: 401, body: {} });
         client.close();
       } else {
         initiateEvent(client, db, events[0], config, code, req.query.hardreset == 'true');
@@ -843,7 +885,7 @@ function initiateEvent(client, db, event, config, code, hardReset = false) {
 
       sendEmails(server, config, participants);
 
-      db.collection('events').update({ code: event.code }, {
+      db.collection('events').updateOne({ code: event.code }, {
         $set: {
           santaAssignments: participants
         }
@@ -924,12 +966,6 @@ function shuffle(o){
 function validateEmail(email) {
   var re = /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
   return re.test(email);
-}
-
-function validateCode(code) {
-  var re = new RegExp('\\w{3,7}$');
-  console.log(re.test(code));
-  return re.test(code);
 }
 
 module.exports = router;

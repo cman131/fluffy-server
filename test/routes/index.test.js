@@ -1,0 +1,337 @@
+const request = require('supertest');
+
+jest.mock('../../config', () => ({
+  url: 'mongodb://test',
+  email: 'test@example.com',
+  epass: 'not-a-real-password',
+  siteBaseUrl: 'http://localhost:3000'
+}), { virtual: true });
+
+const mockSend = jest.fn();
+jest.mock('emailjs/email', () => ({
+  server: { connect: () => ({ send: mockSend }) }
+}));
+
+jest.mock('mongodb', () => {
+  const actual = jest.requireActual('mongodb');
+  return {
+    ...actual,
+    MongoClient: { connect: jest.fn() }
+  };
+});
+
+const { MongoClient } = require('mongodb');
+const app = require('../../app');
+
+const PARTICIPANT_ID = '507f1f77bcf86cd799439011';
+
+/**
+ * Builds a fake Mongo client. `data` maps collection name to an object with
+ * optional `docs` (find results), `count`, and `findError`.
+ */
+function buildFakeClient(data = {}) {
+  const calls = { insertOne: [], updateOne: [], countDocuments: [] };
+  const collection = (name) => {
+    const cfg = data[name] || {};
+    return {
+      find: () => ({
+        toArray: (cb) => {
+          if (cfg.findError) {
+            cb(cfg.findError);
+          } else {
+            cb(null, cfg.docs || []);
+          }
+        }
+      }),
+      countDocuments: (query, cb) => {
+        calls.countDocuments.push({ name, query });
+        cb(cfg.countError || null, cfg.count === undefined ? 0 : cfg.count);
+      },
+      insertOne: (doc, cb) => {
+        calls.insertOne.push({ name, doc });
+        cb(null, { insertedId: 'x' });
+      },
+      updateOne: (filter, update, cb) => {
+        calls.updateOne.push({ name, filter, update });
+        cb(null, { modifiedCount: 1 });
+      }
+    };
+  };
+  const client = {
+    db: () => ({ collection }),
+    close: jest.fn()
+  };
+  return { client, calls };
+}
+
+function connectSucceeds(data) {
+  const fake = buildFakeClient(data);
+  MongoClient.connect.mockImplementation((url, cb) => setImmediate(() => cb(null, fake.client)));
+  return fake;
+}
+
+function connectFails() {
+  MongoClient.connect.mockImplementation((url, cb) => setImmediate(() => cb(new Error('connect ECONNREFUSED'))));
+}
+
+describe('routes/index', () => {
+  let logSpy;
+
+  beforeEach(() => {
+    mockSend.mockReset();
+    MongoClient.connect.mockReset();
+    logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+  });
+
+  describe('when the database connection fails', () => {
+    beforeEach(() => {
+      connectFails();
+    });
+
+    const postCases = [
+      ['/createevent', { code: 'ABC', name: 'Party', passwd: 'secret' }],
+      ['/message-santa', { email: 'a@b.com', messagebody: 'hi', code: 'ABC' }],
+      ['/message-participant', { recipient: 'Sam', messagebody: 'hi', code: 'ABC' }],
+      ['/update-registration', {
+        email: 'a@b.com', name: 'A', address: '1 St', code: 'ABC', participant_id: PARTICIPANT_ID
+      }],
+      ['/register', { email: 'a@b.com', name: 'A', address: '1 St', code: 'ABC' }],
+      ['/report-shipping', { email: 'a@b.com', recipient: 'Sam', code: 'ABC' }],
+      ['/report-received', { email: 'a@b.com', code: 'ABC' }]
+    ];
+
+    it.each(postCases)('POST %s responds 500 instead of crashing', async (path, body) => {
+      const res = await request(app).post(path).type('form').send(body);
+      expect(res.status).toBe(500);
+    });
+
+    it('POST /createevent does not leak the password in a redirect', async () => {
+      const res = await request(app)
+        .post('/createevent')
+        .type('form')
+        .send({ code: 'ABC', name: 'Party', passwd: 'secret' });
+      expect(res.headers.location || '').not.toContain('secret');
+    });
+
+    const getCases = [
+      '/manage?code=ABC',
+      '/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID,
+      '/event-participants-list/ABC',
+      '/message-participant?code=ABC',
+      '/report-shipping?code=ABC'
+    ];
+
+    it.each(getCases)('GET %s responds 500 instead of hanging', async (path) => {
+      const res = await request(app).get(path);
+      expect(res.status).toBe(500);
+    });
+
+    it('POST /start responds 500 instead of crashing', async () => {
+      const res = await request(app)
+        .post('/start?code=ABC')
+        .type('form')
+        .send({ passwd: 'secret' });
+      expect(res.status).toBe(500);
+    });
+  });
+
+  describe('when a handler throws after connecting', () => {
+    it('closes the client and responds 500', async () => {
+      const { client } = connectSucceeds();
+      client.db = () => {
+        throw new Error('db handle exploded');
+      };
+      const res = await request(app).get('/manage?code=ABC');
+      expect(res.status).toBe(500);
+      expect(client.close).toHaveBeenCalled();
+    });
+  });
+
+  describe('when a query errors', () => {
+    it('GET /update-registration responds 500', async () => {
+      connectSucceeds({ events: { findError: new Error('boom') } });
+      const res = await request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID);
+      expect(res.status).toBe(500);
+    });
+
+    it('GET /event-participants-list responds 500', async () => {
+      connectSucceeds({ events: { findError: new Error('boom') } });
+      const res = await request(app).get('/event-participants-list/ABC');
+      expect(res.status).toBe(500);
+    });
+
+    it('GET /manage responds 500', async () => {
+      connectSucceeds({ events: { findError: new Error('boom') } });
+      const res = await request(app).get('/manage?code=ABC');
+      expect(res.status).toBe(500);
+    });
+  });
+
+  describe('GET /update-registration', () => {
+    it('responds 400 when no code is supplied', async () => {
+      const res = await request(app).get('/update-registration');
+      expect(res.status).toBe(400);
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] } });
+      const res = await request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 404 when the participant does not exist', async () => {
+      connectSucceeds({
+        events: { docs: [{ name: 'Party', code: 'ABC' }] },
+        participants: { docs: [] }
+      });
+      const res = await request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 400 once the event has started', async () => {
+      connectSucceeds({
+        events: { docs: [{ name: 'Party', code: 'ABC', santaAssignments: [] }] },
+        participants: { docs: [] }
+      });
+      const res = await request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID);
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe('GET /event-participants-list/:code', () => {
+    it('responds 404 for an invalid code', async () => {
+      const res = await request(app).get('/event-participants-list/waytoolongcode');
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] } });
+      const res = await request(app).get('/event-participants-list/ABC');
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 200 with the participants when the event exists', async () => {
+      connectSucceeds({
+        events: { docs: [{ code: 'ABC' }] },
+        participants: { docs: [{ name: 'Sam' }] }
+      });
+      const res = await request(app).get('/event-participants-list/ABC');
+      expect(res.status).toBe(200);
+      expect(res.body.items).toEqual([{ name: 'Sam' }]);
+    });
+  });
+
+  describe('GET pages that list participants', () => {
+    it('GET /report-shipping responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] } });
+      const res = await request(app).get('/report-shipping?code=ABC');
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe('POST /start', () => {
+    it('responds 401 when the password is missing', async () => {
+      const res = await request(app).post('/start?code=ABC');
+      expect(res.status).toBe(401);
+    });
+
+    it('responds 401 when the code is invalid', async () => {
+      const res = await request(app).post('/start?code=<script>abc').type('form').send({ passwd: 'x' });
+      expect(res.status).toBe(401);
+    });
+
+    it('responds 401 when the event and password do not match', async () => {
+      connectSucceeds({ events: { docs: [] } });
+      const res = await request(app).post('/start?code=ABC').type('form').send({ passwd: 'wrong' });
+      expect(res.status).toBe(401);
+    });
+
+    it('stores assignments with updateOne and redirects when the password matches', async () => {
+      const { calls } = connectSucceeds({
+        events: { docs: [{ code: 'ABC', name: 'Party', passwd: 'secret' }] },
+        participants: {
+          docs: [
+            { _id: 'a', name: 'A', email: 'a@x.com', address: '1' },
+            { _id: 'b', name: 'B', email: 'b@x.com', address: '2' },
+            { _id: 'c', name: 'C', email: 'c@x.com', address: '3' }
+          ]
+        }
+      });
+      const res = await request(app).post('/start?code=ABC').type('form').send({ passwd: 'secret' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?code=ABC');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(calls.updateOne).toHaveLength(1);
+      expect(calls.updateOne[0].filter).toEqual({ code: 'ABC' });
+    });
+  });
+
+  describe('event code validation', () => {
+    it('POST /register rejects an unanchored code', async () => {
+      const res = await request(app)
+        .post('/register')
+        .type('form')
+        .send({ email: 'a@b.com', name: 'A', address: '1 St', code: '<script>abc' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toContain('message=Unrecognized event code.');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('writes use non-deprecated driver methods', () => {
+    it('POST /createevent counts with countDocuments and inserts with insertOne', async () => {
+      const { calls } = connectSucceeds({ events: { count: 0 } });
+      const res = await request(app)
+        .post('/createevent')
+        .type('form')
+        .send({ code: 'abc', name: 'Party', passwd: 'secret' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?iscreation=true&code=ABC');
+      expect(calls.countDocuments[0].query).toEqual({ code: 'ABC' });
+      expect(calls.insertOne[0].doc).toMatchObject({ code: 'ABC', name: 'Party' });
+    });
+
+    it('POST /register inserts with insertOne', async () => {
+      const { calls } = connectSucceeds({ events: { count: 1 }, participants: { docs: [] } });
+      const res = await request(app)
+        .post('/register')
+        .type('form')
+        .send({ email: 'a@b.com', name: 'A', address: '1 St', code: 'abc' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?isaddition=true&code=ABC');
+      expect(calls.insertOne[0].name).toBe('participants');
+    });
+
+    it('POST /update-registration updates with updateOne', async () => {
+      const { calls } = connectSucceeds({
+        events: { count: 1 },
+        participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
+      });
+      const res = await request(app)
+        .post('/update-registration')
+        .type('form')
+        .send({ email: 'a@b.com', name: 'A', address: '1 St', code: 'abc', participant_id: PARTICIPANT_ID });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?isupdated=true&code=ABC');
+      expect(calls.updateOne).toHaveLength(1);
+    });
+
+    it('POST /report-received updates with updateOne', async () => {
+      const { calls } = connectSucceeds({
+        events: { count: 1 },
+        participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com', giftShipped: true }] }
+      });
+      const res = await request(app)
+        .post('/report-received')
+        .type('form')
+        .send({ email: 'a@b.com', code: 'abc' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?isreceived=true&code=ABC');
+      expect(calls.updateOne).toHaveLength(1);
+    });
+  });
+});

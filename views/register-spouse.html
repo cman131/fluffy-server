@@ -35,8 +35,12 @@
             }
             lockCodeBtn.style.display = "block";
             alert('Event code does not exist.');
+            return null;
         }
     }).then((participantList => {
+        if (!participantList) {
+            return;
+        }
         if ((participantList.items.length > 0 && !participantId) || (!!participantId && participantList.items.length > 1)) {
             const spouseSelection = document.querySelector('#spouse-selection');
             const header = document.createElement('label');
