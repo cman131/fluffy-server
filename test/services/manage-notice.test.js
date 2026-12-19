@@ -6,7 +6,8 @@ describe('noticeFromQuery', () => {
     ['isaddition', 'Participant added'],
     ['isupdated', 'Registration updated'],
     ['isshipped', 'Shipping reported'],
-    ['isreceived', 'Gift receipt reported']
+    ['isreceived', 'Gift receipt reported'],
+    ['isedited', 'Event details updated']
   ])('returns a specific message for %s', (flag, message) => {
     expect(noticeFromQuery({ [flag]: 'true' })).toBe(message);
   });

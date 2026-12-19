@@ -5,6 +5,7 @@ var cookieParser = require('cookie-parser');
 
 var routes = require('./routes/index');
 var eventCode = require('./services/event-code');
+var eventDetails = require('./services/event-details');
 
 var EVENT_CODE_MIN_LENGTH = eventCode.EVENT_CODE_MIN_LENGTH;
 var EVENT_CODE_MAX_LENGTH = eventCode.EVENT_CODE_MAX_LENGTH;
@@ -30,6 +31,10 @@ app.use(function(req, res, next) {
 app.locals.codeMinLength = EVENT_CODE_MIN_LENGTH;
 app.locals.codeMaxLength = EVENT_CODE_MAX_LENGTH;
 app.locals.codePattern = EVENT_CODE_HTML_PATTERN;
+
+// Event detail limits shared with the edit form (see services/event-details.js)
+app.locals.eventNameMaxLength = eventDetails.EVENT_NAME_MAX_LENGTH;
+app.locals.eventDescriptionMaxLength = eventDetails.EVENT_DESCRIPTION_MAX_LENGTH;
 
 // view engine setup
 app.set('views', path.join(__dirname, 'views'));

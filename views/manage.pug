@@ -1,4 +1,5 @@
 extends layout
+include form-fields
 
 block head
   link(rel='stylesheet', href='/stylesheets/manage.css')
@@ -82,4 +83,31 @@ block content
               p.field-hint#hardreset-hint This will reassign every Santa and resend all emails.
             li.button
               input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
+      p
+        button(type='button', data-dialog-open='edit-event-dialog', hidden) Edit event details
+        noscript Editing event details requires JavaScript.
+      - var formName = editForm ? editForm.name : name
+      - var formDescription = editForm ? editForm.description : description
+      dialog#edit-event-dialog(aria-labelledby='edit-event-heading', data-reopen=(failure ? 'true' : undefined))
+        form(action='/edit-event?code=' + encodeURIComponent(code), method='post')
+          h2#edit-event-heading Edit event details
+          if failure
+            +banner('failure', failure)
+          div.form-style-1
+            div.form-row
+              label(for='edit-name') Name
+                +requiredMark()
+              input.field-long(name='name', type='text', id='edit-name', value=formName, required=true, maxlength=eventNameMaxLength, autocomplete='off')
+            div.form-row
+              label(for='edit-description') Description
+              textarea.field-long.field-textarea(name='description', id='edit-description', maxlength=eventDescriptionMaxLength) #{formDescription}
+            div.form-row
+              label(for='edit-passwd') Event Password
+                +requiredMark()
+              p.field-hint#edit-passwd-hint Required to confirm you are the organizer
+              input.field-long(name='passwd', type='password', id='edit-passwd', required=true, autocomplete='current-password', aria-describedby='edit-passwd-hint')
+            div.form-row.dialog-actions
+              input(type='submit', value='Save changes')
+              button(type='button', data-dialog-close) Cancel
+  script(src='/javascripts/edit-dialog.js', defer)
   script(src='/javascripts/copy-link.js', defer)

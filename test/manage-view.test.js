@@ -143,6 +143,103 @@ describe('GET /manage view', () => {
     });
   });
 
+  describe('edit event details', () => {
+    const load = async () => {
+      mockDatabase({
+        event: { code: 'ABC', name: 'Office Party', description: 'Bring snacks' },
+        participants: []
+      });
+      return request(app).get('/manage').query({ code: 'abc' });
+    };
+
+    it('offers an Edit event details button wired to the dialog', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<button[^>]*data-dialog-open="edit-event-dialog"[^>]*>Edit event details<\/button>/);
+      expect(res.text).toMatch(/<button[^>]*type="button"/);
+    });
+
+    it('renders a native dialog with an accessible name', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<dialog[^>]*id="edit-event-dialog"[^>]*aria-labelledby="edit-event-heading"/);
+      expect(res.text).toMatch(/<h2[^>]*id="edit-event-heading"[^>]*>Edit event details<\/h2>/);
+    });
+
+    it('keeps the dialog outside the collapsed organizer details block', async () => {
+      const res = await load();
+      const detailsEnd = res.text.indexOf('</details>');
+      expect(res.text.indexOf('<dialog')).toBeGreaterThan(detailsEnd);
+    });
+
+    it('posts name, description and a masked password to /edit-event for this event', async () => {
+      const res = await load();
+      const dialog = res.text.slice(res.text.indexOf('<dialog'), res.text.indexOf('</dialog>'));
+      expect(dialog).toContain('action="/edit-event?code=ABC"');
+      expect(dialog).toContain('method="post"');
+      expect(dialog).toMatch(/<input[^>]*name="name"[^>]*value="Office Party"[^>]*required/);
+      expect(dialog).toMatch(/<textarea[^>]*name="description"[^>]*>Bring snacks<\/textarea>/);
+      expect(dialog).toMatch(/<input[^>]*type="password"[^>]*name="passwd"|<input[^>]*name="passwd"[^>]*type="password"/);
+      expect(dialog).toContain('autocomplete="current-password"');
+    });
+
+    it('uses ids that do not collide with the launch form password field', async () => {
+      const res = await load();
+      const ids = res.text.match(/\sid="[^"]+"/g);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('limits the fields to the server-side maximum lengths', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<input[^>]*name="name"[^>]*maxlength="100"/);
+      expect(res.text).toMatch(/<textarea[^>]*name="description"[^>]*maxlength="1000"/);
+    });
+
+    it('has a Cancel button and loads the deferred dialog script', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+      expect(res.text).toMatch(/<script[^>]*src="\/javascripts\/edit-dialog\.js"[^>]*defer/);
+    });
+
+    it('does not ask to reopen the dialog on a normal load', async () => {
+      const res = await load();
+      expect(res.text).not.toContain('data-reopen');
+    });
+
+    it('escapes user text and prefilled values', async () => {
+      mockDatabase({
+        event: { code: 'ABC', name: '<b>x</b>', description: '<script>alert(1)</script>' },
+        participants: []
+      });
+      const res = await request(app).get('/manage').query({ code: 'abc' });
+      expect(res.text).not.toContain('<script>alert(1)</script>');
+      expect(res.text).not.toContain('<b>x</b>');
+    });
+
+    it('shows the failure banner inside the dialog and asks to reopen it', () => {
+      const path = require('path');
+      const pug = require('pug');
+      const html = pug.renderFile(path.join(__dirname, '..', 'views', 'manage.pug'), {
+        title: 'T',
+        code: 'ABC',
+        name: 'Old',
+        isStarted: false,
+        failure: 'Incorrect event password.',
+        editForm: { name: 'Typed name', description: 'Typed blurb' }
+      });
+      const dialog = html.slice(html.indexOf('<dialog'), html.indexOf('</dialog>'));
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('role="alert"');
+      expect(dialog).toContain('Incorrect event password.');
+      expect(dialog).toContain('value="Typed name"');
+      expect(dialog).toContain('Typed blurb');
+      expect(html).not.toContain('value="Old"');
+    });
+
+    it('tells visitors without JavaScript that editing needs it', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<noscript>[^<]*requires JavaScript/);
+    });
+  });
+
   describe('view rendering', () => {
     const path = require('path');
     const pug = require('pug');

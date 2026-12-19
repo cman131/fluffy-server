@@ -51,7 +51,10 @@ function buildFakeClient(data = {}) {
       },
       updateOne: (filter, update) => {
         calls.updateOne.push({ name, filter, update });
-        return Promise.resolve({ modifiedCount: 1 });
+        return Promise.resolve({
+          modifiedCount: 1,
+          matchedCount: cfg.matchedCount === undefined ? 1 : cfg.matchedCount
+        });
       }
     };
   };
@@ -327,6 +330,84 @@ describe('routes/index', () => {
       await new Promise((resolve) => setImmediate(resolve));
       expect(calls.updateOne).toHaveLength(1);
       expect(calls.updateOne[0].filter).toEqual({ code: 'ABC' });
+    });
+  });
+
+  describe('POST /edit-event', () => {
+    const EVENT = { code: 'ABC', name: 'Party', description: 'Old', passwd: 'secret' };
+    const validBody = { name: '  New Name ', description: ' New blurb ', passwd: 'secret' };
+
+    function post(body, code = 'abc') {
+      return request(app).post('/edit-event?code=' + code).type('form').send(body);
+    }
+
+    it('updates name and description and redirects without leaking form fields', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [EVENT], matchedCount: 1 } });
+      const res = await post(validBody);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?code=ABC&isedited=true');
+      expect(res.headers.location).not.toContain('secret');
+      expect(calls.updateOne).toEqual([{
+        name: 'events',
+        filter: { code: 'ABC', passwd: 'secret' },
+        update: { $set: { name: 'New Name', description: 'New blurb' } }
+      }]);
+    });
+
+    it('responds 400 and does not write when the name is empty', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [EVENT] }, participants: { docs: [] } });
+      const res = await post({ ...validBody, name: '   ' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Event name is required');
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('responds 400 when the description is too long', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [EVENT] }, participants: { docs: [] } });
+      const res = await post({ ...validBody, description: 'a'.repeat(1001) });
+      expect(res.status).toBe(400);
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('responds 400 when the event code is invalid', async () => {
+      const res = await post(validBody, '<script>abc');
+      expect(res.status).toBe(400);
+    });
+
+    it('responds 401 when the password is missing', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [EVENT] }, participants: { docs: [] } });
+      const res = await post({ name: 'New', description: 'x' });
+      expect(res.status).toBe(401);
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('responds 401 with a failure banner and no password echo when the password is wrong', async () => {
+      connectSucceeds({ events: { docs: [EVENT], matchedCount: 0, count: 1 }, participants: { docs: [] } });
+      const res = await post({ ...validBody, passwd: 'wrong-guess' });
+      expect(res.status).toBe(401);
+      expect(res.text).toContain('Incorrect event password');
+      expect(res.text).not.toContain('wrong-guess');
+      expect(res.text).toContain('New Name');
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [], matchedCount: 0, count: 0 } });
+      const res = await post(validBody);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 500 when the database fails', async () => {
+      MongoClient.connect.mockRejectedValue(new Error('down'));
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const res = await post(validBody);
+      logSpy.mockRestore();
+      expect(res.status).toBe(500);
+    });
+
+    it('treats an injected operator object as a plain string password', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [EVENT], matchedCount: 0, count: 1 }, participants: { docs: [] } });
+      await request(app).post('/edit-event?code=ABC').send({ name: 'N', passwd: { $ne: '' } });
+      expect(typeof calls.updateOne[0].filter.passwd).toBe('string');
     });
   });
 
