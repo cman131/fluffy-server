@@ -40,7 +40,7 @@ block content
         ul.action-list
           li
             a.icon-link(href='/message-santa?code=' + encodeURIComponent(code), aria-label='Message your Santa')
-              span.email-icon(aria-hidden='true') &#9993;
+              +icon('mail')
               span Message your Santa
           li
             a.icon-link(href='/report-shipping?code=' + encodeURIComponent(code))
@@ -57,10 +57,12 @@ block content
             li.participant
               if !isStarted
                 a.icon-link(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), aria-label='Update ' + val.name)
-                  span.email-icon(aria-hidden='true') &#9998;
+                  +icon('edit')
+                  span Update
               else
                 a.icon-link(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), aria-label='Message ' + val.name)
-                  span.email-icon(aria-hidden='true') &#9993;
+                  +icon('mail')
+                  span Message
               span.participant-name #{val.name}
               div.participant-status
                 if val.giftReceived

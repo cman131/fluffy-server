@@ -100,8 +100,10 @@
   gap: 5px;
 }
 
-.manage .email-icon {
-  font-size: 20px;
+.manage .icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
 }
 
 .manage .participant-list li {

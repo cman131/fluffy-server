@@ -107,12 +107,18 @@ describe('GET /manage view', () => {
       expect(res.text).not.toContain('delivery-popup');
     });
 
-    it('labels icon links and terminates the character entities', async () => {
+    it('labels icon links and uses inline SVG icons instead of glyph characters', async () => {
       const res = await load();
       expect(res.text).toContain('aria-label="Message Pat Doe"');
       expect(res.text).toContain('aria-label="Message your Santa"');
-      expect(res.text).not.toMatch(/&#9993(?!;)/);
-      expect(res.text).not.toMatch(/&#9998(?!;)/);
+      expect(res.text).not.toMatch(/&#9993|&#9998|✉|✎/);
+      expect(res.text).toMatch(/<svg class="icon"[^>]*fill="currentColor"[^>]*aria-hidden="true"/);
+      expect(res.text).not.toContain('email-icon');
+    });
+
+    it('pairs the participant message icon with visible text', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/aria-label="Message Pat Doe"[^>]*><svg[\s\S]*?<\/svg><span>Message<\/span>/);
     });
 
     it('offers Report gift received once, in the active event actions', async () => {
