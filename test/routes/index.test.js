@@ -30,48 +30,48 @@ const PARTICIPANT_ID = '507f1f77bcf86cd799439011';
  * optional `docs` (find results), `count`, and `findError`.
  */
 function buildFakeClient(data = {}) {
-  const calls = { insertOne: [], updateOne: [], countDocuments: [] };
+  const calls = { find: [], insertOne: [], updateOne: [], countDocuments: [] };
   const collection = (name) => {
     const cfg = data[name] || {};
     return {
-      find: () => ({
-        toArray: (cb) => {
-          if (cfg.findError) {
-            cb(cfg.findError);
-          } else {
-            cb(null, cfg.docs || []);
-          }
-        }
-      }),
-      countDocuments: (query, cb) => {
+      find: (query) => {
+        calls.find.push({ name, query });
+        return {
+          toArray: () => (cfg.findError ? Promise.reject(cfg.findError) : Promise.resolve(cfg.docs || []))
+        };
+      },
+      countDocuments: (query) => {
         calls.countDocuments.push({ name, query });
-        cb(cfg.countError || null, cfg.count === undefined ? 0 : cfg.count);
+        if (cfg.countError) {
+          return Promise.reject(cfg.countError);
+        }
+        return Promise.resolve(cfg.count === undefined ? 0 : cfg.count);
       },
-      insertOne: (doc, cb) => {
+      insertOne: (doc) => {
         calls.insertOne.push({ name, doc });
-        cb(null, { insertedId: 'x' });
+        return Promise.resolve({ insertedId: 'x' });
       },
-      updateOne: (filter, update, cb) => {
+      updateOne: (filter, update) => {
         calls.updateOne.push({ name, filter, update });
-        cb(null, { modifiedCount: 1 });
+        return Promise.resolve({ modifiedCount: 1 });
       }
     };
   };
   const client = {
     db: () => ({ collection }),
-    close: jest.fn()
+    close: jest.fn().mockResolvedValue(undefined)
   };
   return { client, calls };
 }
 
 function connectSucceeds(data) {
   const fake = buildFakeClient(data);
-  MongoClient.connect.mockImplementation((url, cb) => setImmediate(() => cb(null, fake.client)));
+  MongoClient.connect.mockResolvedValue(fake.client);
   return fake;
 }
 
 function connectFails() {
-  MongoClient.connect.mockImplementation((url, cb) => setImmediate(() => cb(new Error('connect ECONNREFUSED'))));
+  MongoClient.connect.mockRejectedValue(new Error('connect ECONNREFUSED'));
 }
 
 describe('routes/index', () => {
@@ -279,6 +279,96 @@ describe('routes/index', () => {
       expect(res.status).toBe(302);
       expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
       expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /update-registration participant id', () => {
+    const body = { email: 'a@b.com', name: 'A', address: '1 St', code: 'abc' };
+
+    it.each(['not-an-id', '12charstring', ''])('responds 400 for the invalid id %p without connecting', async (id) => {
+      const res = await request(app).post('/update-registration').type('form').send({ ...body, participant_id: id || 'x' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('queries with an ObjectId for a valid id', async () => {
+      const { calls } = connectSucceeds({
+        events: { count: 1 },
+        participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
+      });
+      await request(app).post('/update-registration').type('form').send({ ...body, participant_id: PARTICIPANT_ID });
+      const query = calls.find.find((c) => c.name === 'participants').query;
+      expect(query._id.toHexString()).toBe(PARTICIPANT_ID);
+    });
+  });
+
+  describe('POST /report-shipping', () => {
+    const santas = [
+      { _id: 'a', name: 'Ann', email: 'ann@x.com' },
+      { _id: 'b', name: 'Bob', email: 'bob@x.com' }
+    ];
+
+    it('marks the giftee shipped, emails them, and redirects', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [{ code: 'ABC', santaAssignments: santas }] } });
+      const res = await request(app)
+        .post('/report-shipping')
+        .type('form')
+        .send({ email: 'ann@x.com', recipient: 'Bob', code: 'abc' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?isshipped=true&code=ABC');
+      expect(calls.updateOne[0].filter).toEqual({ _id: 'b', code: 'ABC' });
+      expect(calls.updateOne[0].update.$set.giftShipped).toBe(true);
+      expect(mockSendMails).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the client when the sender is not the recipient\'s santa', async () => {
+      const { client, calls } = connectSucceeds({ events: { docs: [{ code: 'ABC', santaAssignments: santas }] } });
+      const res = await request(app)
+        .post('/report-shipping')
+        .type('form')
+        .send({ email: 'ann@x.com', recipient: 'Ann', code: 'abc' });
+      expect(res.status).toBe(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('You are not Ann');
+      expect(calls.updateOne).toHaveLength(0);
+      expect(client.close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('closing the database client', () => {
+    it('closes the client after a successful request', async () => {
+      const { client } = connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'P' }] }, participants: { docs: [] } });
+      const res = await request(app).get('/manage?code=ABC');
+      expect(res.status).toBe(200);
+      expect(client.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the client when a query fails', async () => {
+      const { client } = connectSucceeds({ events: { findError: new Error('boom') } });
+      const res = await request(app).get('/manage?code=ABC');
+      expect(res.status).toBe(500);
+      expect(client.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the client when /start only re-sends emails for a started event', async () => {
+      const { client } = connectSucceeds({
+        events: { docs: [{ code: 'ABC', passwd: 'secret', santaAssignments: [{ name: 'A', email: 'a@x.com', address: '1' }] }] }
+      });
+      const res = await request(app).post('/start?code=ABC').type('form').send({ passwd: 'secret' });
+      expect(res.status).toBe(302);
+      expect(client.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('responds 500 when a write fails', async () => {
+      const { client } = connectSucceeds({ events: { count: 0 } });
+      client.db = () => ({
+        collection: () => ({
+          countDocuments: () => Promise.resolve(0),
+          insertOne: () => Promise.reject(new Error('write failed'))
+        })
+      });
+      const res = await request(app).post('/createevent').type('form').send({ code: 'abc', name: 'P', passwd: 'x' });
+      expect(res.status).toBe(500);
+      expect(client.close).toHaveBeenCalledTimes(1);
     });
   });
 

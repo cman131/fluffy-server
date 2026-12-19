@@ -11,7 +11,7 @@
     "debug": "^4.4.3",
     "emailjs": "^6.1.0",
     "express": "~4.22",
-    "mongodb": "^4.17.2",
+    "mongodb": "^7.10.1",
     "morgan": "^1.12.1",
     "pug": "^3.0.4"
   },
@@ -23,6 +23,6 @@
     "testEnvironment": "node"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   }
 }

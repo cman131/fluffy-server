@@ -11,11 +11,11 @@ function mockDatabase({ event, participants }) {
   };
   const db = {
     collection: (name) => ({
-      find: () => ({ toArray: (cb) => cb(null, collections[name]) })
+      find: () => ({ toArray: () => Promise.resolve(collections[name]) })
     })
   };
-  const client = { db: () => db, close: jest.fn() };
-  jest.spyOn(MongoClient, 'connect').mockImplementation((url, cb) => cb(null, client));
+  const client = { db: () => db, close: jest.fn().mockResolvedValue(undefined) };
+  jest.spyOn(MongoClient, 'connect').mockResolvedValue(client);
 }
 
 describe('GET /manage view', () => {
