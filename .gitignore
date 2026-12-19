@@ -32,3 +32,10 @@ config.js
 # Temp files
 *.swp
 *.*~
+
+# Claude / AI files
+.claude/
+CLAUDE.md
+
+# Docs
+docs/
