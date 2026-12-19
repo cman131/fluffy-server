@@ -62,8 +62,8 @@ block content
       ul.form-style-1
         li
           label(for='passwd') Event Password
-            span.required *
-          input.field-long(name='passwd', type='text', id='passwd')
+            span.required(aria-hidden='true') *
+          input.field-long(name='passwd', type='password', id='passwd', required=true, autocomplete='current-password')
         li
           label(for='hardreset') Reset assignments?
           input(type='checkbox', name='hardreset', id='hardreset')

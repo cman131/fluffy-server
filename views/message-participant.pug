@@ -7,23 +7,24 @@ block content
   form(action='/message-participant', method='post')
     ul.form-style-1
       li
-        label(for='recipient') Who are you messaging?
-          span.required *
-        div.subtext(id="recipient-selection")
-          for participant in participants
-            label
-              if participant.name === recipient
-                input(type='radio', name='recipient', value=participant.name, checked=true)
-              else
-                input(type='radio', name='recipient', value=participant.name)
-              span=participant.name
+        fieldset(id='recipient-selection')
+          legend Who are you messaging?
+            span.required(aria-hidden='true') *
+          div.subtext
+            for participant in participants
+              label
+                if participant.name === recipient
+                  input(type='radio', name='recipient', value=participant.name, checked=true, required=true)
+                else
+                  input(type='radio', name='recipient', value=participant.name, required=true)
+                span=participant.name
       li
         label(for='code') Event Code
-          span.required *
-        input.field-long(name='code', type='text', id='code', value=code, readonly=true)
+          span.required(aria-hidden='true') *
+        input.field-long(name='code', type='text', id='code', value=code, readonly=true, required=true)
       li
         label(for='messagebody') Message body
-          span.required *
-        textarea.field-long.field-textarea(name='messagebody', type='textarea', id='messagebody', placeholder='The message you want to send. Recommended to sign as santa.') #{messagebody}
+          span.required(aria-hidden='true') *
+        textarea.field-long.field-textarea(name='messagebody', id='messagebody', required=true, placeholder='The message you want to send. Recommended to sign as santa.') #{messagebody}
       li.button
         input(type='submit', value='Send message')

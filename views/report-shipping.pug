@@ -7,26 +7,28 @@ block content
   form(action='/report-shipping', method='post')
     ul.form-style-1
       li
-        label(for='recipient') Select gift recipient
-          span.required *
-        div.subtext(id="recipient-selection")
-          for participant in participants
-            label
-              if participant.name === recipient
-                input(type='radio', name='recipient', value=participant.name, checked=true)
-              else
-                input(type='radio', name='recipient', value=participant.name)
-              span=participant.name
+        fieldset(id='recipient-selection')
+          legend Select gift recipient
+            span.required(aria-hidden='true') *
+          div.subtext
+            for participant in participants
+              label
+                if participant.name === recipient
+                  input(type='radio', name='recipient', value=participant.name, checked=true, required=true)
+                else
+                  input(type='radio', name='recipient', value=participant.name, required=true)
+                span=participant.name
       li
         label(for='code') Event Code
-          span.required *
-        input.field-long(name='code', type='text', id='code', value=code, readonly=true)
+          span.required(aria-hidden='true') *
+        input.field-long(name='code', type='text', id='code', value=code, readonly=true, required=true)
       li
         label(for='email') Your Email Address
-          span.required *
-        input.field-long(name='email', type='text', id='email', value=email)
+          span.required(aria-hidden='true') *
+        input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
       li
         label(for='deliveryestimate') Estimated Date of Delivery
-        input.field-long(name='deliveryestimate', type='text', id='deliveryestimate', value=deliveryestimate)
+        p.field-hint(id='deliveryestimate-hint') Optional. Pick the date you expect the gift to arrive.
+        input.field-long(name='deliveryestimate', type='date', id='deliveryestimate', value=deliveryestimate, aria-describedby='deliveryestimate-hint')
       li.button
         input(type='submit', value='Report shipping')
