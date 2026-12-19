@@ -1,10 +1,12 @@
 extends layout
 
-block content
+block head
   link(rel='stylesheet', href='/stylesheets/manage.css')
+
+block content
   if notice
     +banner('success', notice)
-  div.center-block
+  div.center-block.manage
     h1 #{title}
     h3 Code
     p.subtext #{code}

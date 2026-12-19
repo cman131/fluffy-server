@@ -1,13 +1,29 @@
+:root {
+  --color-text: #333333;
+  --color-muted: #666666;
+  --color-primary: #4B99AD;
+  --color-primary-hover: #4691A4;
+  --color-focus: #88D5E9;
+  --color-border: #BEBEBE;
+  --color-disabled-bg: #cccccc;
+  --color-disabled-border: #999999;
+  --color-required: red;
+  --font-family-base: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-size-base: 14px;
+  --font-size-small: 0.85em;
+  --space-xs: 3px;
+  --space-sm: 10px;
+  --space-md: 20px;
+  --radius-sm: 3px;
+}
+
 body {
     padding: 0;
     margin: 0;
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 14px;
+    font-family: var(--font-family-base);
+    font-size: var(--font-size-base);
     line-height: 20px;
-    color: #333333;
-}
-.bold {
-  font-weight: bold;
+    color: var(--color-text);
 }
 .arrow {
   border: solid black;
@@ -16,29 +32,13 @@ body {
   padding: 3px;
 }
 
-.right {
-  transform: rotate(-45deg);
-  -webkit-transform: rotate(-45deg);
-}
-
-.left {
-  transform: rotate(135deg);
-  -webkit-transform: rotate(135deg);
-}
-
-.up {
-  transform: rotate(-135deg);
-  -webkit-transform: rotate(-135deg);
-}
-
 .down {
   transform: rotate(45deg);
-  -webkit-transform: rotate(45deg);
 }
 
 a {
     text-decoration: none;
-    color: #333333;
+    color: var(--color-text);
 }
 ul {
     list-style: none;
@@ -52,9 +52,6 @@ ul {
   background-color: #fbe9e9;
   color: #7a1212;
   border-left-color: #c93030;
-}
-.float-right {
-  float: right;
 }
 .banner {
   box-sizing: border-box;
@@ -176,4 +173,117 @@ a.card h2 {
 
 h1 {
   overflow-wrap: break-word;
+}
+
+.centered,
+.subtitle {
+  width: 100%;
+  text-align: center;
+}
+
+/* Forms */
+.form-style-1 {
+  margin: var(--space-sm) auto;
+  max-width: 400px;
+  padding: var(--space-md) 12px var(--space-sm) var(--space-md);
+}
+.form-style-1 li {
+  padding: 0;
+  display: block;
+  list-style: none;
+  margin: var(--space-sm) 0 0 0;
+}
+.form-style-1 p {
+  margin-top: 0;
+  margin-bottom: var(--space-xs);
+}
+.form-style-1 label {
+  margin: 0 0 var(--space-xs) 0;
+  padding: 0;
+  display: block;
+  font-weight: bold;
+}
+.form-style-1 input[type=text],
+.form-style-1 input[type=date],
+.form-style-1 input[type=datetime],
+.form-style-1 input[type=number],
+.form-style-1 input[type=search],
+.form-style-1 input[type=time],
+.form-style-1 input[type=url],
+.form-style-1 input[type=email],
+.form-style-1 textarea,
+.form-style-1 select {
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  padding: 7px;
+  margin: 0;
+  font: inherit;
+  transition: all 0.30s ease-in-out;
+  outline: none;
+}
+.form-style-1 input[type=text]:focus,
+.form-style-1 input[type=date]:focus,
+.form-style-1 input[type=datetime]:focus,
+.form-style-1 input[type=number]:focus,
+.form-style-1 input[type=search]:focus,
+.form-style-1 input[type=time]:focus,
+.form-style-1 input[type=url]:focus,
+.form-style-1 input[type=email]:focus,
+.form-style-1 textarea:focus,
+.form-style-1 select:focus {
+  box-shadow: 0 0 8px var(--color-focus);
+  border: 1px solid var(--color-focus);
+}
+.form-style-1 .field-divided {
+  width: 49%;
+}
+.form-style-1 .field-long {
+  width: 100%;
+}
+.form-style-1 .field-select {
+  width: 100%;
+}
+.form-style-1 .field-textarea {
+  height: 100px;
+}
+.form-style-1 .required {
+  color: var(--color-required);
+}
+.form-style-1 .static-value {
+  display: block;
+  font-weight: bold;
+}
+.form-style-1 .field-hint {
+  margin: 4px 0 0;
+  font-size: var(--font-size-small);
+  color: var(--color-muted);
+}
+
+/* Buttons (used inside and outside .form-style-1) */
+input[type=submit],
+input[type=button],
+button {
+  cursor: pointer;
+  background: var(--color-primary);
+  padding: 8px 15px;
+  border: none;
+  color: #fff;
+  font: inherit;
+}
+input[type=submit]:hover,
+input[type=button]:hover,
+button:hover {
+  background: var(--color-primary-hover);
+  box-shadow: none;
+}
+input[type=submit][disabled],
+input[type=button][disabled],
+button[disabled],
+input[type=submit][disabled]:hover,
+input[type=button][disabled]:hover,
+button[disabled]:hover {
+  border: 1px solid var(--color-disabled-border);
+  background-color: var(--color-disabled-bg);
+  color: var(--color-muted);
+  cursor: not-allowed;
 }

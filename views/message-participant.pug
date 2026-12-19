@@ -1,10 +1,9 @@
 extends layout
 
 block content
-  link(rel='stylesheet', href='/stylesheets/registration.css')
   if failure
     +banner('failure', 'Message could not be sent: ' + message)
-  h1= title
+  h1.centered= title
   form(action='/message-participant', method='post')
     ul.form-style-1
       li

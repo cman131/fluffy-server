@@ -115,4 +115,22 @@ describe('rendered views', () => {
       expect(res.text).not.toContain('<img src=x onerror=alert(1)>');
     });
   });
+
+  describe('stylesheet loading', () => {
+    it('loads the shared stylesheet from the head on form pages', async () => {
+      const res = await request(app).get('/create');
+      const [head, body] = res.text.split('</head>');
+      expect(head).toContain('href="/stylesheets/style.css"');
+      expect(body).not.toContain('<link');
+      expect(res.text).not.toContain('registration.css');
+    });
+
+    it('does not load the removed registration stylesheet on any form page', async () => {
+      const paths = ['/registration', '/manage', '/message-santa', '/report-received'];
+      for (const url of paths) {
+        const res = await request(app).get(url);
+        expect(res.text).not.toContain('registration.css');
+      }
+    });
+  });
 });
