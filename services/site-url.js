@@ -1,5 +1,5 @@
-const MISSING_MESSAGE = 'siteBaseUrl is not configured. Set siteBaseUrl in config.js or ' +
-  'FLUFFY_SITE_BASE_URL in the environment (e.g. https://santa.example.com).';
+const MISSING_MESSAGE = 'SITE_BASE_URL is not configured. Set SITE_BASE_URL in .env or ' +
+  'the environment (e.g. https://santa.example.com).';
 
 function normalizeBaseUrl(value) {
   if (typeof value !== 'string') {
@@ -10,7 +10,7 @@ function normalizeBaseUrl(value) {
 }
 
 // config is the object returned by services/app-config loadConfig(), which already
-// applies the FLUFFY_SITE_BASE_URL environment override.
+// reads the SITE_BASE_URL environment variable.
 function resolveSiteBaseUrl({ config = {} } = {}) {
   return normalizeBaseUrl(config.siteBaseUrl);
 }

@@ -19,7 +19,7 @@ describe('buildReplyNote', () => {
   });
 
   it('never contains "undefined"', () => {
-    expect(() => buildReplyNote(undefined, 'ABC')).toThrow(/siteBaseUrl/);
+    expect(() => buildReplyNote(undefined, 'ABC')).toThrow(/SITE_BASE_URL/);
   });
 });
 

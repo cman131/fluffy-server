@@ -36,7 +36,7 @@ describe('resolveSiteBaseUrl', () => {
 describe('assertSiteBaseUrl', () => {
   it('throws in production when the base url is missing', () => {
     expect(() => assertSiteBaseUrl({ config: {}, env: { NODE_ENV: 'production' } }))
-      .toThrow(/siteBaseUrl/);
+      .toThrow(/SITE_BASE_URL/);
   });
 
   it('does not throw in production when configured', () => {
@@ -78,6 +78,6 @@ describe('buildSiteUrl', () => {
   });
 
   it('throws when the base url is not configured', () => {
-    expect(() => buildSiteUrl(undefined, '/manage')).toThrow(/siteBaseUrl/);
+    expect(() => buildSiteUrl(undefined, '/manage')).toThrow(/SITE_BASE_URL/);
   });
 });

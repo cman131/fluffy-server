@@ -4,6 +4,10 @@
  * Module dependencies.
  */
 
+// Load .env before anything reads configuration. Variables already set in the
+// environment (e.g. by systemd) are not overridden.
+require('dotenv').config({ quiet: true });
+
 var app = require('../app');
 var debug = require('debug')('fluffy-server:server');
 var http = require('http');
