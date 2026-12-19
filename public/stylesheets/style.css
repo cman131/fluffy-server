@@ -126,3 +126,45 @@ header .nav li a:hover {
     color: black;
 }
 
+
+header nav {
+    float: left;
+}
+
+header .nav li a.active {
+    color: black;
+    font-weight: bold;
+    border-bottom: 2px solid #5a9fb5;
+}
+
+.lead {
+    max-width: 40em;
+    font-size: 18px;
+}
+
+.cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin-top: 30px;
+}
+
+a.card {
+    display: block;
+    flex: 1 1 200px;
+    max-width: 280px;
+    padding: 20px;
+    border: 1px solid #d4d4d4;
+    border-radius: 6px;
+    background: #f7fcfd;
+}
+
+a.card:hover,
+a.card:focus {
+    border-color: #5a9fb5;
+    background: #EDFBFB;
+}
+
+a.card h2 {
+    margin-top: 0;
+}

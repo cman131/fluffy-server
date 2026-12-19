@@ -1,3 +1,10 @@
+mixin navLink(href, label)
+  li
+    if currentPath === href
+      a.nav-link.active(href=href, aria-current='page')= label
+    else
+      a.nav-link(href=href)= label
+
 doctype html
 html
   head
@@ -7,14 +14,10 @@ html
     header
         div.container
             a#logo(href='/') Fluffy-Server
-            ul.nav
-                li
-                    a.nav-link(href='/manage') Participants
-                li
-                    a.nav-link(href='/registration') Register
-                li
-                    a.nav-link(href='/create') Create Event
-                li
-                    a.nav-link(href='/report-shipping')
+            nav(aria-label='Main')
+                ul.nav
+                    +navLink('/manage', 'View Event')
+                    +navLink('/registration', 'Register')
+                    +navLink('/create', 'Create Event')
     div#main
         block content
