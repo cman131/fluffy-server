@@ -103,10 +103,11 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    ```
    sudo certbot --nginx -d {DOMAIN} -d www.{DOMAIN}
    ```
-7. Smoke test; both should return `200`:
+7. Smoke test; all should return `200` (the stylesheet with `content-type: text/css`):
    ```
    curl -I https://{DOMAIN}/
    curl -I https://www.{DOMAIN}/
+   curl -I https://{DOMAIN}/stylesheets/style.css
    ```
 
 Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server` as your personal user (it uses
