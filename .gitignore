@@ -26,8 +26,10 @@ build/Release
 # https://www.npmjs.org/doc/misc/npm-faq.html#should-i-check-my-node_modules-folder-into-git
 node_modules
 
-# Configuration files
-config.js
+# Environment files (the committed example stays tracked)
+.env
+.env.*
+!.env.example
 
 # Temp files
 *.swp
