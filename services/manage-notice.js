@@ -3,7 +3,8 @@ const NOTICES = [
   ['isaddition', 'Participant added'],
   ['isupdated', 'Registration updated'],
   ['isshipped', 'Shipping reported'],
-  ['isreceived', 'Gift receipt reported']
+  ['isreceived', 'Gift receipt reported'],
+  ['isedited', 'Event details updated']
 ];
 
 function noticeFromQuery(query) {

@@ -267,3 +267,35 @@ button[disabled]:hover {
 .event-code {
   animation: settle-in 0.4s ease-out;
 }
+
+/* Modal dialog (native <dialog> opened with showModal) */
+dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2 * var(--space-md)));
+  max-height: calc(100vh - 2 * var(--space-md));
+  overflow-y: auto;
+  padding: var(--space-md);
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-slip);
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+dialog::backdrop {
+  background: var(--color-ink);
+  opacity: 0.6;
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+dialog .banner {
+  max-width: none;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}

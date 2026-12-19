@@ -13,8 +13,11 @@ const { sendServerError } = require('../services/server-error');
 const { noticeFromQuery } = require('../services/manage-notice');
 const { loadConfig } = require('../services/app-config');
 const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
+const { findEventWithPassword, updateEventDetails } = require('../data/events');
+const { validateEventDetails } = require('../services/event-details');
 
 const config = loadConfig();
+const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
 
 // Runs work(db) with a connected database; any failure becomes a 500 response.
 async function runWithDatabase(req, res, work) {
@@ -419,20 +422,71 @@ router.get('/manage', async function(req, res, next) {
   }
   var code = req.query.code.toUpperCase();
   await runWithDatabase(req, res, async (db) => {
-    const events = await db.collection(EVENTS).find({code: code}).toArray();
-    if(events.length <= 0) {
+    if(!await renderManage(res, db, code, { notice: noticeFromQuery(req.query) })) {
       res.render('choose', {title: 'Choose Event', failure: true});
+    }
+  });
+});
+
+// Renders the manage page for an event and returns true, or returns false
+// without responding when the event does not exist. `extras` adds view locals
+// (notice, failure, editForm) and `status` overrides the response code, e.g.
+// when re-rendering after a failed edit.
+async function renderManage(res, db, code, extras = {}, status = 200) {
+  const events = await db.collection(EVENTS).find({code: code}).toArray();
+  if(events.length <= 0) {
+    return false;
+  }
+  const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+  res.status(status).render('manage', Object.assign({
+    title: events[0].name + ' - Secret Santa Event',
+    participants: docs,
+    code: code,
+    description: events[0].description,
+    name: events[0].name,
+    isStarted: !!events[0].santaAssignments
+  }, extras));
+  return true;
+}
+
+// Re-renders the manage page with an error, or a 404 if the event vanished.
+async function renderManageFailure(res, db, code, extras, status) {
+  if(!await renderManage(res, db, code, extras, status)) {
+    res.status(404).render('choose', {title: 'Choose Event', failure: true});
+  }
+}
+
+router.post('/edit-event', async function(req, res) {
+  if(!req.query.code || !isValidEventCode(req.query.code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+    return;
+  }
+  var code = req.query.code.toUpperCase();
+  const body = req.body || {};
+  const validation = validateEventDetails(body);
+  // Prefill values for re-rendering the form; never includes the password.
+  const editForm = {
+    name: typeof body.name === 'string' ? body.name : '',
+    description: typeof body.description === 'string' ? body.description : ''
+  };
+  await runWithDatabase(req, res, async (db) => {
+    if(!validation.valid) {
+      await renderManageFailure(res, db, code, { failure: validation.message, editForm: editForm }, 400);
       return;
     }
-    const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
-    res.render('manage', {
-      title: events[0].name + ' - Secret Santa Event',
-      participants: docs,
-      code: code,
-      description: events[0].description,
-      isStarted: !!events[0].santaAssignments,
-      notice: noticeFromQuery(req.query)
-    });
+    if(!body.passwd) {
+      await renderManageFailure(res, db, code, { failure: EDIT_PASSWORD_FAILURE, editForm: editForm }, 401);
+      return;
+    }
+    const outcome = await updateEventDetails(db, code, body.passwd, validation.details);
+    if(outcome === 'not-found') {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
+    } else if(outcome === 'unauthorized') {
+      await renderManageFailure(res, db, code, { failure: EDIT_PASSWORD_FAILURE, editForm: editForm }, 401);
+    } else {
+      console.log('Successfully edited event: ' + code);
+      res.redirect('/manage?code=' + code + '&isedited=true');
+    }
   });
 });
 
@@ -698,12 +752,12 @@ router.post('/start', async function(req, res) {
   var code = req.query.code.toUpperCase();
   var passwd = String(req.body.passwd);
   await runWithDatabase(req, res, async (db) => {
-    const events = await db.collection(EVENTS).find({code: code, passwd: passwd}).toArray();
-    if(!events || events.length <= 0) {
+    const event = await findEventWithPassword(db, code, passwd);
+    if(!event) {
       res.status(401).send({ status: 401, body: {} });
       return;
     }
-    await initiateEvent(db, events[0], config, code, req.query.hardreset == 'true');
+    await initiateEvent(db, event, config, code, req.query.hardreset == 'true');
     res.redirect('/manage?code=' + code);
   });
 });
