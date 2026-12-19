@@ -1,11 +1,13 @@
 extends layout
 
-block content
+block head
   link(rel='stylesheet', href='/stylesheets/manage.css')
+
+block content
   if isaddition || isshipped || iscreation
     div.banner.success
       p Successfully #{isupdated ? 'updated' : (isaddition ? 'added' : (isshipped ? 'shipped' : 'created'))}.
-  div.center-block
+  div.center-block.manage
     h1 #{title}
     h3 Code
     p.subtext #{code}
