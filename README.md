@@ -16,34 +16,36 @@ This server gets repurposed often, but for now it is a secret santa manager. Peo
 1. Let's pull it down: `git clone https://github.com/cman131/fluffy-server.git`
 2. Enter the new directory: `cd fluffy-server`
 3. Install the dependencies: `npm install`
-4. Setup the config file: `cp config.js.template config.js`
-5. Open config.js and insert your information:
-    - Url to mongo database. (ex: `mongodb://localhost:27017/fluffydb`)
-    - SMTP settings (`smtpHost`, `smtpPort`, `smtpUser`, `smtpPass`, ...). Leave host or port
+4. Set up your environment file: `cp .env.example .env`
+5. Open `.env` and insert your information:
+    - `MONGODB_URI`: url to your mongo database (ex: `mongodb://localhost:27017/fluffydb`)
+    - SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, ...). Leave host or port
       empty to log emails to the console instead of sending them.
 6. Done. Launch it: `npm start`
    - It should be running on <a href='http://localhost:3000'>localhost:3000</a>
 
 ## Configuration
-Settings come from environment variables, falling back to `config.js` (local dev):
+Settings come from a `.env` file in the project root (local dev) or from real environment
+variables (production). Real environment variables win over `.env`. `.env` is git-ignored;
+`.env.example` is the template.
 
-| Env var | `config.js` key | Purpose |
-|---------|-----------------|---------|
-| `FLUFFY_MONGO_URL` | `url` | MongoDB connection string |
-| `FLUFFY_SITE_BASE_URL` | `siteBaseUrl` | Public URL, used in email links |
-| `FLUFFY_SMTP_HOST` | `smtpHost` | SMTP host (e.g. `smtp.gmail.com`); with the port, enables sending |
-| `FLUFFY_SMTP_PORT` | `smtpPort` | SMTP port (e.g. `587`) |
-| `FLUFFY_SMTP_SECURE` | `smtpSecure` | `true` for port 465, `false` otherwise (default `false`) |
-| `FLUFFY_SMTP_USER` | `smtpUser` | SMTP login |
-| `FLUFFY_SMTP_PASS` | `smtpPass` | SMTP password |
-| `FLUFFY_SMTP_FROM` | `smtpFrom` | Sender address, or `Name <address>` (default `smtpUser`) |
-| `FLUFFY_SMTP_REJECT_UNAUTHORIZED` | `smtpRejectUnauthorized` | Set `false` to accept self-signed TLS certificates (default `true`) |
+| Env var | Purpose |
+|---------|---------|
+| `MONGODB_URI` | MongoDB connection string |
+| `SITE_BASE_URL` | Public URL, used in email links (required when `NODE_ENV=production`) |
+| `SMTP_HOST` | SMTP host (e.g. `smtp.gmail.com`); with the port, enables sending |
+| `SMTP_PORT` | SMTP port (e.g. `587`) |
+| `SMTP_SECURE` | `true` for port 465, `false` otherwise (default `false`) |
+| `SMTP_USER` | SMTP login |
+| `SMTP_PASS` | SMTP password |
+| `SMTP_FROM` | Sender address, or `Name <address>` (default `SMTP_USER`) |
+| `SMTP_REJECT_UNAUTHORIZED` | Set `false` to accept self-signed TLS certificates (default `true`) |
 
-**Upgrading:** `FLUFFY_EMAIL` / `email` and `FLUFFY_EMAIL_PASSWORD` / `epass` were removed. Rename
-them to `FLUFFY_SMTP_USER` / `smtpUser` and `FLUFFY_SMTP_PASS` / `smtpPass`, and set
-`FLUFFY_SMTP_PORT` / `smtpPort` (the old setup used SSL, so keep that with port `465` and
-`smtpSecure` `true`, or switch to `587` with `smtpSecure` `false`). Without a host
-and port, emails are only logged.
+**Upgrading:** `config.js` is no longer read, and the `FLUFFY_` prefix was dropped. Move your
+settings into `.env` (or your production env file) using the names above:
+`FLUFFY_MONGO_URL` → `MONGODB_URI`, `FLUFFY_SITE_BASE_URL` → `SITE_BASE_URL`, and
+`FLUFFY_SMTP_*` → `SMTP_*`. Update `/etc/fluffy-server.env` on your server before the next
+deploy, or the app will start without a database URL or SMTP settings.
 
 `PORT` (default 3000) sets the listen port. The server binds to `127.0.0.1` only
 (override with `HOST`), so in production it must sit behind a reverse proxy.
@@ -60,7 +62,7 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    sudo chown -R fluffy: /srv/fluffy-server
    cd /srv/fluffy-server && sudo -u fluffy npm ci --omit=dev
    ```
-3. Env file: `sudo cp deploy/fluffy-server.env.example /etc/fluffy-server.env`, fill it in, then
+3. Env file: `sudo cp .env.example /etc/fluffy-server.env`, fill it in (set `SITE_BASE_URL` to the public https URL), then
    `sudo chown root:root /etc/fluffy-server.env && sudo chmod 600 /etc/fluffy-server.env`.
 4. systemd: edit `User=`, `WorkingDirectory=` and `PORT=` in `deploy/fluffy-server.service`, then
    ```

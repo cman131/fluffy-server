@@ -1,4 +1,7 @@
-jest.mock('../config', () => ({ smtpUser: 'sender@example.com', smtpPass: 'x', url: 'mongodb://mock' }), { virtual: true });
+process.env.SMTP_USER = 'sender@example.com';
+process.env.SMTP_PASS = 'x';
+process.env.MONGODB_URI = 'mongodb://mock';
+
 jest.mock('../services/mailer', () => ({
   sendMails: jest.fn().mockResolvedValue({ sent: 0, failed: 0 })
 }));
