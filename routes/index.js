@@ -11,6 +11,7 @@ const {
 } = require('../services/event-code');
 const { sendServerError } = require('../services/server-error');
 const { noticeFromQuery } = require('../services/manage-notice');
+const { summarizeProgress } = require('../services/event-progress');
 const { loadConfig } = require('../services/app-config');
 const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
 const { findEventWithPassword, updateEventDetails } = require('../data/events');
@@ -441,6 +442,7 @@ async function renderManage(res, db, code, extras = {}, status = 200) {
   res.status(status).render('manage', Object.assign({
     title: events[0].name + ' - Secret Santa Event',
     participants: docs,
+    progress: summarizeProgress(docs),
     code: code,
     description: events[0].description,
     name: events[0].name,

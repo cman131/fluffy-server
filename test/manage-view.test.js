@@ -39,8 +39,8 @@ describe('GET /manage view', () => {
     const res = await request(app).get('/manage').query({ code: 'abc' });
     expect(res.status).toBe(200);
     expect(res.text).toContain('Office Party');
-    expect(res.text).toContain('<form action="/registration" method="get">');
-    expect(res.text).toContain('<input type="hidden" name="code" value="ABC">');
+    expect(res.text).toMatch(/<a class="btn-link" href="\/registration\?code=ABC">Register<\/a>/);
+    expect(res.text).not.toContain('<form action="/registration"');
     expect(res.text).not.toContain('onclick');
     expect(res.text).toContain('href="/update-registration?code=ABC&amp;participant_id=p1"');
     expect(res.text).toContain('value="Launch"');
@@ -66,7 +66,7 @@ describe('GET /manage view', () => {
       expect(res.status).toBe(200);
       expect(res.text).toContain('href="/message-santa?code=ABC"');
       expect(res.text).toContain('href="/message-participant?code=ABC&amp;recipient=Pat%20Doe"');
-      expect(res.text).toContain('href="/report-shipping?code=ABC&amp;recipient=Sam%20Roe"');
+      expect(res.text).toContain('href="/report-shipping?code=ABC"');
       expect(res.text).toContain('value="Resend emails"');
       expect(res.text).not.toContain('#{');
     });
@@ -77,6 +77,26 @@ describe('GET /manage view', () => {
       expect(res.text).toMatch(/<span class="status-pill shipped">Shipped<\/span>/);
       expect(res.text).toMatch(/<span class="status-pill waiting">Awaiting shipping<\/span>/);
       expect(res.text).toMatch(/<span class="status-pill received">Received<\/span>/);
+    });
+
+    it('offers one Report a shipment action instead of a button per participant', async () => {
+      const res = await load();
+      expect(res.text).not.toContain('Report gift shipped');
+      const links = res.text.match(/href="\/report-shipping\?code=ABC"/g) || [];
+      expect(links).toHaveLength(1);
+      const actions = res.text.indexOf('Active Event Actions');
+      const participants = res.text.indexOf('Participants (');
+      expect(res.text.indexOf('/report-shipping')).toBeGreaterThan(actions);
+      expect(res.text.indexOf('/report-shipping')).toBeLessThan(participants);
+      expect(res.text).toContain('Report a shipment');
+    });
+
+    it('shows shipping progress in the state strip', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<section class="state-strip"[^>]*>/);
+      expect(res.text).toMatch(/<span class="state-label started">Started<\/span>/);
+      expect(res.text).toContain('2 of 3 shipped');
+      expect(res.text).toContain('1 received');
     });
 
     it('shows the estimated delivery inline without hover handlers or popups', async () => {
@@ -107,13 +127,24 @@ describe('GET /manage view', () => {
   });
 
   describe('organizer actions', () => {
-    it('are collapsed in a details block with a masked password and reset warning', async () => {
+    it('show Launch directly with the code encoded in the action URL', async () => {
+      mockDatabase({
+        event: { code: 'ABC', name: 'Office Party' },
+        participants: []
+      });
+      const res = await request(app).get('/manage').query({ code: 'abc' });
+      expect(res.text).not.toContain('<summary>Organizer actions</summary>');
+      expect(res.text).toContain('action="/start?code=ABC"');
+      expect(res.text).toContain('value="Launch"');
+    });
+
+    it('keep a masked password and reset warning once started', async () => {
       mockDatabase({
         event: { code: 'ABC', name: 'Office Party', santaAssignments: [{}] },
         participants: []
       });
       const res = await request(app).get('/manage').query({ code: 'abc' });
-      expect(res.text).toMatch(/<details[^>]*>\s*<summary>Organizer actions<\/summary>/);
+      expect(res.text).not.toContain('<summary>Organizer actions</summary>');
       expect(res.text).toMatch(/<input[^>]*name="passwd"[^>]*type="password"|<input[^>]*type="password"[^>]*name="passwd"/);
       expect(res.text).toContain('This will reassign every Santa and resend all emails');
       expect(res.text).toContain('autocomplete="current-password"');
@@ -164,10 +195,10 @@ describe('GET /manage view', () => {
       expect(res.text).toMatch(/<h2[^>]*id="edit-event-heading"[^>]*>Edit event details<\/h2>/);
     });
 
-    it('keeps the dialog outside the collapsed organizer details block', async () => {
+    it('keeps the dialog outside the launch form', async () => {
       const res = await load();
-      const detailsEnd = res.text.indexOf('</details>');
-      expect(res.text.indexOf('<dialog')).toBeGreaterThan(detailsEnd);
+      const startFormEnd = res.text.indexOf('</form>', res.text.indexOf('action="/start?code=ABC"'));
+      expect(res.text.indexOf('<dialog')).toBeGreaterThan(startFormEnd);
     });
 
     it('posts name, description and a masked password to /edit-event for this event', async () => {

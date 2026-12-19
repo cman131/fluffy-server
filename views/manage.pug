@@ -12,10 +12,19 @@ block content
   div.center-block.manage
     h1 #{title}
 
+    - var stats = progress || { total: people.length, shipped: 0, received: 0 }
+    section.state-strip(aria-label='Event state')
+      if isStarted
+        span.state-label.started Started
+        span.state-progress #{stats.shipped} of #{stats.total} shipped
+        span.state-progress #{stats.received} received
+      else
+        span.state-label.open Open for sign-ups
+
     section.panel(aria-labelledby='event-details-heading')
       h2#event-details-heading Event details
       p.detail-label Code
-      p.code-row
+      p.code-tag
         span.event-code #{code}
         button.copy-link(type='button', data-copy-path=registrationPath) Copy registration link
         span.copy-status(role='status')
@@ -23,9 +32,7 @@ block content
         p.detail-label Description
         p.subtext #{description}
       if !isStarted
-        form(action='/registration', method='get')
-          input(type='hidden', name='code', value=code)
-          input.subtext(type='submit', value='Register')
+        a.btn-link(href=registrationPath) Register
 
     if isStarted
       section.panel(aria-labelledby='active-actions-heading')
@@ -35,6 +42,9 @@ block content
             a.icon-link(href='/message-santa?code=' + encodeURIComponent(code), aria-label='Message your Santa')
               span.email-icon(aria-hidden='true') &#9993;
               span Message your Santa
+          li
+            a.icon-link(href='/report-shipping?code=' + encodeURIComponent(code))
+              span Report a shipment
           li
             a.icon-link(href='/report-received?code=' + encodeURIComponent(code))
               span Report gift received
@@ -61,28 +71,24 @@ block content
                     span.delivery-estimate Est. delivery: #{val.estimatedDeliveryDate}
                 else if isStarted
                   span.status-pill.waiting Awaiting shipping
-                  a.btn-link(href='/report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
       else
         p.subtext No one has registered yet
 
     section.panel(aria-labelledby='organizer-heading')
       h2#organizer-heading Organizer
-      details
-        summary Organizer actions
-        if isStarted
-          p.subtext The event has started.
-        form(action='/start?code='+code, method='post')
-          ul.form-style-1
-            li
-              label(for='passwd') Event Password
-                span.required(aria-hidden='true') *
-              input.field-long(name='passwd', type='password', id='passwd', required=true, autocomplete='current-password')
+      form(action='/start?code=' + encodeURIComponent(code), method='post')
+        ul.form-style-1
+          li
+            label(for='passwd') Event Password
+              span.required(aria-hidden='true') *
+            input.field-long(name='passwd', type='password', id='passwd', required=true, autocomplete='current-password')
+          if isStarted
             li
               label(for='hardreset') Reset assignments?
               input(type='checkbox', name='hardreset', id='hardreset', aria-describedby='hardreset-hint')
               p.field-hint#hardreset-hint This will reassign every Santa and resend all emails.
-            li.button
-              input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
+          li.button
+            input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
       p
         button(type='button', data-dialog-open='edit-event-dialog', hidden) Edit event details
         noscript Editing event details requires JavaScript.
