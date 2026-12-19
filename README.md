@@ -72,7 +72,7 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
 3. Env file: copy the example, then fill it in (set `SITE_BASE_URL` to the public https URL):
    ```
    sudo cp .env.example /etc/fluffy-server.env
-   sudo nano /etc/fluffy-server.env
+   sudo vim /etc/fluffy-server.env
    ```
    Then lock it down:
    ```
@@ -90,7 +90,7 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    ```
    Set the `proxy_pass` port (must match `PORT` in the systemd unit), then enable the site:
    ```
-   sudo nano /etc/nginx/sites-available/fluffy-server
+   sudo vim /etc/nginx/sites-available/fluffy-server
    sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
    sudo nginx -t && sudo systemctl reload nginx
    ```
