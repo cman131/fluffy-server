@@ -18,9 +18,9 @@ This server gets repurposed often, but for now it is a secret santa manager. Peo
 3. Install the dependencies: `npm install`
 4. Setup the config file: `cp config.js.template config.js`
 5. Open config.js and insert your information:
-    - Email address
-    - Email Password
     - Url to mongo database. (ex: `mongodb://localhost:27017/fluffydb`)
+    - SMTP settings (`smtpHost`, `smtpPort`, `smtpUser`, `smtpPass`, ...). Leave host or port
+      empty to log emails to the console instead of sending them.
 6. Done. Launch it: `npm start`
    - It should be running on <a href='http://localhost:3000'>localhost:3000</a>
 
@@ -29,11 +29,21 @@ Settings come from environment variables, falling back to `config.js` (local dev
 
 | Env var | `config.js` key | Purpose |
 |---------|-----------------|---------|
-| `FLUFFY_EMAIL` | `email` | SMTP login / sender |
-| `FLUFFY_EMAIL_PASSWORD` | `epass` | SMTP password |
 | `FLUFFY_MONGO_URL` | `url` | MongoDB connection string |
 | `FLUFFY_SITE_BASE_URL` | `siteBaseUrl` | Public URL, used in email links |
-| `FLUFFY_SMTP_HOST` | `smtpHost` | SMTP host (default `smtp.gmail.com`) |
+| `FLUFFY_SMTP_HOST` | `smtpHost` | SMTP host (e.g. `smtp.gmail.com`); with the port, enables sending |
+| `FLUFFY_SMTP_PORT` | `smtpPort` | SMTP port (e.g. `587`) |
+| `FLUFFY_SMTP_SECURE` | `smtpSecure` | `true` for port 465, `false` otherwise (default `false`) |
+| `FLUFFY_SMTP_USER` | `smtpUser` | SMTP login |
+| `FLUFFY_SMTP_PASS` | `smtpPass` | SMTP password |
+| `FLUFFY_SMTP_FROM` | `smtpFrom` | Sender address, or `Name <address>` (default `smtpUser`) |
+| `FLUFFY_SMTP_REJECT_UNAUTHORIZED` | `smtpRejectUnauthorized` | Set `false` to accept self-signed TLS certificates (default `true`) |
+
+**Upgrading:** `FLUFFY_EMAIL` / `email` and `FLUFFY_EMAIL_PASSWORD` / `epass` were removed. Rename
+them to `FLUFFY_SMTP_USER` / `smtpUser` and `FLUFFY_SMTP_PASS` / `smtpPass`, and set
+`FLUFFY_SMTP_PORT` / `smtpPort` (the old setup used SSL, so keep that with port `465` and
+`smtpSecure` `true`, or switch to `587` with `smtpSecure` `false`). Without a host
+and port, emails are only logged.
 
 `PORT` (default 3000) sets the listen port. The server binds to `127.0.0.1` only
 (override with `HOST`), so in production it must sit behind a reverse proxy.
