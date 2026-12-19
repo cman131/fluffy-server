@@ -14,10 +14,12 @@ block content
       p.subtext #{description}
     if !isStarted
       h3 Register For Event
-      input.subtext(type='submit', value='Register', onclick='window.location.href=' + JSON.stringify('/registration?code=' + encodeURIComponent(code)))
+      form(action='/registration', method='get')
+        input(type='hidden', name='code', value=code)
+        input.subtext(type='submit', value='Register')
     if isStarted
       h3 Active Event Actions
-      a.btn-link.subtext.email-btn(href='./message-santa?code=' + encodeURIComponent(code), title="Message your santa")
+      a.btn-link.subtext.email-btn(href='/message-santa?code=' + encodeURIComponent(code), title="Message your santa")
         span.email-icon &#9993
         p Message your santa
     h3='Participants (' + participants.length + ')'
@@ -32,10 +34,10 @@ block content
             else if isStarted
               div.badge-icon.waiting-status(title='Awaiting shipping report')
             if !isStarted
-              a.email-btn(href='./update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), title="Update participant")
+              a.email-btn(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), title="Update participant")
                 span.email-icon &#9998
             if isStarted
-              a.email-btn(href='./message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), title="Message participant")
+              a.email-btn(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), title="Message participant")
                 span.email-icon &#9993
             p(title=(val.giftReceived ? 'Received' : (val.giftShipped ? 'Shipped' : 'Awaiting shipping report'))) #{val.name}
             if val.giftReceived
@@ -47,9 +49,9 @@ block content
                   p.btn-link.delivery-toggle(onmouseenter='document.querySelector("#delivery-popup-' + index + '").style.display = "block"', onmouseleave='document.querySelector("#delivery-popup-' + index + '").style.display = "none"') Estimated delivery
                     i.arrow.down
                   div.delivery-popup(id='delivery-popup-' + index, style='display: none') #{val.estimatedDeliveryDate}
-                a.btn-link(href='./report-received?code=' + encodeURIComponent(code)) Report gift received 
+                a.btn-link(href='/report-received?code=' + encodeURIComponent(code)) Report gift received 
             else if isStarted
-              a.flex-right.btn-link(href='./report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
+              a.flex-right.btn-link(href='/report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
     else
       p.subtext No one has registered yet
     h3 Launch Event

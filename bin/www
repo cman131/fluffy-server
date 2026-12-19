@@ -7,6 +7,11 @@
 var app = require('../app');
 var debug = require('debug')('fluffy-server:server');
 var http = require('http');
+var siteUrl = require('../services/site-url');
+var { loadConfig } = require('../services/app-config');
+
+// Fail fast in production if emails would contain broken links.
+siteUrl.assertSiteBaseUrl({ config: loadConfig() });
 
 /**
  * Get port from environment and store in Express.

@@ -2,6 +2,17 @@ const request = require('supertest');
 const app = require('../app');
 
 describe('rendered views', () => {
+  describe('layout navigation links', () => {
+    it('uses root-absolute hrefs so they work at any URL depth', async () => {
+      const res = await request(app).get('/create');
+      const hrefs = [...res.text.matchAll(/<a[^>]*href="([^"]*)"/g)].map((m) => m[1]);
+      expect(hrefs).toEqual(expect.arrayContaining(['/', '/manage', '/registration', '/create']));
+      hrefs.forEach((href) => {
+        expect(href).toMatch(/^\//);
+      });
+    });
+  });
+
   describe('GET /create', () => {
     it('renders the create form', async () => {
       const res = await request(app).get('/create');
