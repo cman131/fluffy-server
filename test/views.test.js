@@ -2,6 +2,14 @@ const request = require('supertest');
 const app = require('../app');
 
 describe('rendered views', () => {
+  describe('layout responsiveness', () => {
+    it('declares a language and a device-width viewport', async () => {
+      const res = await request(app).get('/create');
+      expect(res.text).toMatch(/<html lang="en"/);
+      expect(res.text).toContain('<meta name="viewport" content="width=device-width, initial-scale=1"');
+    });
+  });
+
   describe('layout navigation links', () => {
     it('uses root-absolute hrefs so they work at any URL depth', async () => {
       const res = await request(app).get('/create');
