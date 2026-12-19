@@ -4,68 +4,82 @@ block head
   link(rel='stylesheet', href='/stylesheets/manage.css')
 
 block content
+  - var people = participants || []
+  - var registrationPath = '/registration?code=' + encodeURIComponent(code)
   if notice
     +banner('success', notice)
   div.center-block.manage
     h1 #{title}
-    h3 Code
-    p.subtext #{code}
-    if description
-      h3 Description
-      p.subtext #{description}
-    if !isStarted
-      h3 Register For Event
-      form(action='/registration', method='get')
-        input(type='hidden', name='code', value=code)
-        input.subtext(type='submit', value='Register')
+
+    section.card(aria-labelledby='event-details-heading')
+      h2#event-details-heading Event details
+      p.detail-label Code
+      p.code-row
+        span.event-code #{code}
+        button.copy-link(type='button', data-copy-path=registrationPath) Copy registration link
+        span.copy-status(role='status')
+      if description
+        p.detail-label Description
+        p.subtext #{description}
+      if !isStarted
+        form(action='/registration', method='get')
+          input(type='hidden', name='code', value=code)
+          input.subtext(type='submit', value='Register')
+
     if isStarted
-      h3 Active Event Actions
-      a.btn-link.subtext.email-btn(href='/message-santa?code=' + encodeURIComponent(code), title="Message your santa")
-        span.email-icon &#9993
-        p Message your santa
-    h3='Participants (' + participants.length + ')'
-    if participants && participants.length > 0
-      ul.participant-list
-        each val, index in participants
-          li.participant
-            if val.giftReceived
-              div.badge-icon.success-status(title='Received')
-            else if val.giftShipped
-              div.badge-icon.in-progress-status(title='Shipped')
-            else if isStarted
-              div.badge-icon.waiting-status(title='Awaiting shipping report')
-            if !isStarted
-              a.email-btn(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), title="Update participant")
-                span.email-icon &#9998
-            if isStarted
-              a.email-btn(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), title="Message participant")
-                span.email-icon &#9993
-            p(title=(val.giftReceived ? 'Received' : (val.giftShipped ? 'Shipped' : 'Awaiting shipping report'))) #{val.name}
-            if val.giftReceived
-              div.badge.flex-right
-                p Gift received.
-            else if val.giftShipped
-              div.badge.flex-right
-                if val.estimatedDeliveryDate
-                  p.btn-link.delivery-toggle(onmouseenter='document.querySelector("#delivery-popup-' + index + '").style.display = "block"', onmouseleave='document.querySelector("#delivery-popup-' + index + '").style.display = "none"') Estimated delivery
-                    i.arrow.down
-                  div.delivery-popup(id='delivery-popup-' + index, style='display: none') #{val.estimatedDeliveryDate}
-                a.btn-link(href='/report-received?code=' + encodeURIComponent(code)) Report gift received 
-            else if isStarted
-              a.flex-right.btn-link(href='/report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
-    else
-      p.subtext No one has registered yet
-    h3 Launch Event
-    if isStarted
-      h4 The event has started.
-    form(action='/start?code='+code, method='post')
-      ul.form-style-1
-        li
-          label(for='passwd') Event Password
-            span.required *
-          input.field-long(name='passwd', type='text', id='passwd')
-        li
-          label(for='hardreset') Reset assignments?
-          input(type='checkbox', name='hardreset', id='hardreset')
-        li.button
-          input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
+      section.card(aria-labelledby='active-actions-heading')
+        h2#active-actions-heading Active Event Actions
+        ul.action-list
+          li
+            a.icon-link(href='/message-santa?code=' + encodeURIComponent(code), aria-label='Message your Santa')
+              span.email-icon(aria-hidden='true') &#9993;
+              span Message your Santa
+          li
+            a.icon-link(href='/report-received?code=' + encodeURIComponent(code))
+              span Report gift received
+
+    section.card(aria-labelledby='participants-heading')
+      h2#participants-heading='Participants (' + people.length + ')'
+      if people.length > 0
+        ul.participant-list
+          each val in people
+            li.participant
+              if !isStarted
+                a.icon-link(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), aria-label='Update ' + val.name)
+                  span.email-icon(aria-hidden='true') &#9998;
+              else
+                a.icon-link(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), aria-label='Message ' + val.name)
+                  span.email-icon(aria-hidden='true') &#9993;
+              span.participant-name #{val.name}
+              div.participant-status
+                if val.giftReceived
+                  span.status-pill.received Received
+                else if val.giftShipped
+                  span.status-pill.shipped Shipped
+                  if val.estimatedDeliveryDate
+                    span.delivery-estimate Est. delivery: #{val.estimatedDeliveryDate}
+                else if isStarted
+                  span.status-pill.waiting Awaiting shipping
+                  a.btn-link(href='/report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
+      else
+        p.subtext No one has registered yet
+
+    section.card(aria-labelledby='organizer-heading')
+      h2#organizer-heading Organizer
+      details
+        summary Organizer actions
+        if isStarted
+          p.subtext The event has started.
+        form(action='/start?code='+code, method='post')
+          ul.form-style-1
+            li
+              label(for='passwd') Event Password
+                span.required *
+              input.field-long(name='passwd', type='password', id='passwd', autocomplete='off')
+            li
+              label(for='hardreset') Reset assignments?
+              input(type='checkbox', name='hardreset', id='hardreset', aria-describedby='hardreset-hint')
+              p.field-hint#hardreset-hint This will reassign every Santa and resend all emails.
+            li.button
+              input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
+  script(src='/javascripts/copy-link.js', defer)
