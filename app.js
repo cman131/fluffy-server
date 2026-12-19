@@ -15,6 +15,12 @@ app.use(function(req,res,next){
   next();
 });
 
+// Expose the request path to views so the layout can mark the current nav item
+app.use(function(req, res, next) {
+  res.locals.currentPath = req.path;
+  next();
+});
+
 // view engine setup
 app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'pug');

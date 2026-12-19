@@ -11,6 +11,52 @@ describe('rendered views', () => {
         expect(href).toMatch(/^\//);
       });
     });
+
+    it('has no empty links', async () => {
+      const res = await request(app).get('/create');
+      expect(res.text.match(/<a[^>]*>\s*<\/a>/g)).toBeNull();
+      expect(res.text).not.toContain('href="/report-shipping"');
+    });
+
+    it('labels the /manage link as View Event', async () => {
+      const res = await request(app).get('/create');
+      expect(res.text).toMatch(/<a[^>]*href="\/manage"[^>]*>View Event<\/a>/);
+    });
+
+    it('wraps the nav in a labelled nav element', async () => {
+      const res = await request(app).get('/create');
+      expect(res.text).toMatch(/<nav[^>]*aria-label="Main"/);
+    });
+
+    it('marks only the current page with aria-current', async () => {
+      const res = await request(app).get('/create');
+      const current = [...res.text.matchAll(/<a[^>]*aria-current="page"[^>]*>([^<]*)<\/a>/g)];
+      expect(current).toHaveLength(1);
+      expect(current[0][1]).toBe('Create Event');
+      expect(current[0][0]).toContain('href="/create"');
+    });
+
+    it('marks no nav item current on the landing page', async () => {
+      const res = await request(app).get('/');
+      expect(res.text).not.toContain('aria-current');
+    });
+  });
+
+  describe('GET /', () => {
+    it('renders a landing page with an explanation and three action links', async () => {
+      const res = await request(app).get('/');
+      expect(res.status).toBe(200);
+      expect(res.text).not.toContain('Welcome to');
+      const main = res.text.slice(res.text.indexOf('id="main"'));
+      expect(main).toContain('href="/create"');
+      expect(main).toContain('href="/registration"');
+      expect(main).toContain('href="/manage"');
+    });
+
+    it('renders the page title only once as a heading', async () => {
+      const res = await request(app).get('/');
+      expect(res.text.match(/<h1>/g)).toHaveLength(1);
+    });
   });
 
   describe('GET /create', () => {
