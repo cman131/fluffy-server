@@ -57,16 +57,8 @@
   align-items: center;
   min-height: 40px;
   box-sizing: border-box;
-  padding: 6px 12px;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background-color: #ffffff;
-  color: var(--color-text);
   line-height: 1.42857;
-}
-
-.manage .btn-link:hover {
-  background-color: #eeeeef;
 }
 
 .manage .action-list li {
@@ -119,21 +111,21 @@
 }
 
 .manage .status-pill.waiting {
-  color: #8a2a00;
-  background-color: #fde8dc;
-  border-color: #8a2a00;
+  color: var(--color-waiting-text);
+  background-color: var(--color-waiting-bg);
+  border-color: var(--color-waiting-text);
 }
 
 .manage .status-pill.shipped {
-  color: #5c4a00;
-  background-color: #fff4c2;
-  border-color: #5c4a00;
+  color: var(--color-shipped-text);
+  background-color: var(--color-shipped-bg);
+  border-color: var(--color-shipped-text);
 }
 
 .manage .status-pill.received {
-  color: #14501a;
-  background-color: #e6f6e6;
-  border-color: #14501a;
+  color: var(--color-received-text);
+  background-color: var(--color-received-bg);
+  border-color: var(--color-received-text);
 }
 
 .manage .delivery-estimate {
