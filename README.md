@@ -65,10 +65,14 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    sudo mkdir /srv/fluffy-server && sudo chown "$USER":fluffy /srv/fluffy-server
    git clone https://github.com/cman131/fluffy-server.git /srv/fluffy-server
    cd /srv/fluffy-server && npm ci --omit=dev
+   sudo chown -R "$USER":fluffy /srv/fluffy-server
    chmod -R g+rX,o-rwx /srv/fluffy-server
    ```
-   Run `npm` as your own user, not via `sudo`. The systemd unit still needs a system-wide
-   `/usr/bin/node` (see step 1).
+   Run `npm` as your own user, not via `sudo`. The recursive `chown` after the install is
+   required: files you create belong to your default group, so without it the `fluffy` user
+   can't read them and the service fails with `Cannot find module '.../bin/www'`.
+   `deploy/deploy.sh` repeats this after each update. The systemd unit also needs a
+   system-wide `/usr/bin/node` (see step 1).
 3. Env file: copy the example, then fill it in (set `SITE_BASE_URL` to the public https URL):
    ```
    sudo cp .env.example /etc/fluffy-server.env
