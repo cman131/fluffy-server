@@ -13,19 +13,19 @@ block content
         span.static-value #{code}
       li
         label(for='name') Name
-          span.required *
-        input.field-long(name='name', type='text', id='name', value=name, required=true)
+          span.required(aria-hidden='true') *
+        input.field-long(name='name', type='text', id='name', value=name, required=true, autocomplete='name')
       li
         include register-spouse.html
       li
         label(for='email') Email Address
-          span.required *
+          span.required(aria-hidden='true') *
         input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
         p.field-hint Enter the email address you registered with to confirm it's you.
       li
         label(for='address') Mailing Address
-          span.required *
-        textarea.field-long.field-textarea(name='address', required=true, id='address', placeholder='The address or addresses your secret santa should mail your gift to') #{address}
+          span.required(aria-hidden='true') *
+        textarea.field-long.field-textarea(name='address', required=true, autocomplete='street-address', id='address', placeholder='The address or addresses your secret santa should mail your gift to') #{address}
       li
         label(for='interests') Interests
         textarea.field-long.field-textarea(name='interests', id='interests', placeholder='List out some hobbies and things you are interested in to help your santa :)') #{interests}

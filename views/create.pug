@@ -8,20 +8,20 @@ block content
     ul.form-style-1
       li
         label(for='name') Name
-          span.required *
-        input.field-long(name='name', type='text', id='name', value=name)
+          span.required(aria-hidden='true') *
+        input.field-long(name='name', type='text', id='name', value=name, required=true, autocomplete='off')
       li
         label(for='code') Event Code
-          span.required *
-        p Used by others to register for your event
-        input.field-long(name='code', type='text', id='code', value=code)
+          span.required(aria-hidden='true') *
+        p.field-hint(id='code-hint') Used by others to register for your event
+        input.field-long(name='code', type='text', id='code', value=code, required=true, autocomplete='off', aria-describedby='code-hint')
       li
         label(for='passwd') Event Password
-          span.required *
-        p Used by you to launch the event
-        input.field-long(name='passwd', type='text', id='passwd')
+          span.required(aria-hidden='true') *
+        p.field-hint(id='passwd-hint') Used by you to launch the event
+        input.field-long(name='passwd', type='password', id='passwd', required=true, autocomplete='new-password', aria-describedby='passwd-hint')
       li
         label(for='description') Description
-        textarea.field-long.field-textarea(name='description', type='textarea', id='description', placeholder='A nice little description for your event :)') #{interests}
+        textarea.field-long.field-textarea(name='description', id='description', placeholder='A nice little description for your event :)') #{description}
       li.button
         input(type='submit', value='Create')

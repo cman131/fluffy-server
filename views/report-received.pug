@@ -8,11 +8,11 @@ block content
     ul.form-style-1
       li
         label(for='code') Event Code
-          span.required *
-        input.field-long(name='code', type='text', id='code', value=code)
+          span.required(aria-hidden='true') *
+        input.field-long(name='code', type='text', id='code', value=code, required=true, autocomplete='off')
       li
         label(for='email') Your Email Address
-          span.required *
-        input.field-long(name='email', type='text', id='email', value=email)
+          span.required(aria-hidden='true') *
+        input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
       li.button
         input(type='submit', value='Report gift received')
