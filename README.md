@@ -55,13 +55,17 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
 `fluffy.example.com` on port 3101:
 
 1. Install Node (>= 20) and nginx: `sudo apt install nginx`; install Node system-wide (e.g. from NodeSource) so `/usr/bin/node` exists.
-2. Create a service user and clone:
+2. Create a service user and clone. Your personal account owns the checkout (so you can
+   `git pull` / `npm ci` without root); the `fluffy` service user only gets read access:
    ```
    sudo useradd --system --create-home fluffy
-   sudo git clone https://github.com/cman131/fluffy-server.git /srv/fluffy-server
-   sudo chown -R fluffy: /srv/fluffy-server
-   cd /srv/fluffy-server && sudo -u fluffy npm ci --omit=dev
+   sudo mkdir /srv/fluffy-server && sudo chown "$USER":fluffy /srv/fluffy-server
+   git clone https://github.com/cman131/fluffy-server.git /srv/fluffy-server
+   cd /srv/fluffy-server && npm ci --omit=dev
+   chmod -R g+rX,o-rwx /srv/fluffy-server
    ```
+   Run `npm` as your own user, not via `sudo`. The systemd unit still needs a system-wide
+   `/usr/bin/node` (see step 1).
 3. Env file: `sudo cp .env.example /etc/fluffy-server.env`, fill it in (set `SITE_BASE_URL` to the public https URL), then
    `sudo chown root:root /etc/fluffy-server.env && sudo chmod 600 /etc/fluffy-server.env`.
 4. systemd: edit `User=`, `WorkingDirectory=` and `PORT=` in `deploy/fluffy-server.service`, then
@@ -78,4 +82,5 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
 6. HTTPS: `sudo certbot --nginx -d fluffy.example.com`
 7. Smoke test: `curl -I https://fluffy.example.com/` should return `200`.
 
-Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server`.
+Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server` as your personal user (it uses
+`sudo` only for `systemctl`).
