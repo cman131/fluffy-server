@@ -1,4 +1,4 @@
-jest.mock('../config', () => ({ email: 'test@example.com', epass: 'x', url: 'mongodb://mock' }), { virtual: true });
+jest.mock('../config', () => ({ smtpUser: 'test@example.com', smtpPass: 'x', url: 'mongodb://mock' }), { virtual: true });
 
 const fs = require('fs');
 const path = require('path');

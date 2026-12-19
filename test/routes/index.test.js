@@ -2,8 +2,8 @@ const request = require('supertest');
 
 jest.mock('../../config', () => ({
   url: 'mongodb://test',
-  email: 'test@example.com',
-  epass: 'not-a-real-password',
+  smtpUser: 'test@example.com',
+  smtpPass: 'not-a-real-password',
   siteBaseUrl: 'http://localhost:3000'
 }), { virtual: true });
 

@@ -1,4 +1,4 @@
-jest.mock('../config', () => ({ email: 'sender@example.com', epass: 'x', url: 'mongodb://mock' }), { virtual: true });
+jest.mock('../config', () => ({ smtpUser: 'sender@example.com', smtpPass: 'x', url: 'mongodb://mock' }), { virtual: true });
 jest.mock('../services/mailer', () => ({
   sendMails: jest.fn().mockResolvedValue({ sent: 0, failed: 0 })
 }));
@@ -54,7 +54,7 @@ describe('POST /start', () => {
     expect(res.headers.location).toBe('/manage?code=ABC');
     expect(mailer.sendMails).toHaveBeenCalledTimes(1);
     const [config, messages] = mailer.sendMails.mock.calls[0];
-    expect(config.email).toBe('sender@example.com');
+    expect(config.smtpUser).toBe('sender@example.com');
     expect(messages).toHaveLength(3);
     expect(messages.map((m) => m.to.email).sort()).toEqual(['ann@example.com', 'bob@example.com', 'cat@example.com']);
     messages.forEach((m) => {

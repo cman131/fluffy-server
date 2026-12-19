@@ -1,9 +1,13 @@
 const ENV_KEYS = {
-  email: 'FLUFFY_EMAIL',
-  epass: 'FLUFFY_EMAIL_PASSWORD',
   url: 'FLUFFY_MONGO_URL',
   siteBaseUrl: 'FLUFFY_SITE_BASE_URL',
-  smtpHost: 'FLUFFY_SMTP_HOST'
+  smtpHost: 'FLUFFY_SMTP_HOST',
+  smtpPort: 'FLUFFY_SMTP_PORT',
+  smtpSecure: 'FLUFFY_SMTP_SECURE',
+  smtpUser: 'FLUFFY_SMTP_USER',
+  smtpPass: 'FLUFFY_SMTP_PASS',
+  smtpFrom: 'FLUFFY_SMTP_FROM',
+  smtpRejectUnauthorized: 'FLUFFY_SMTP_REJECT_UNAUTHORIZED'
 };
 
 /**
@@ -25,11 +29,35 @@ function stripTrailingSlash(value) {
   return typeof value === 'string' ? value.replace(/\/+$/, '') : value;
 }
 
+function toPort(value) {
+  const port = parseInt(value, 10);
+  return Number.isInteger(port) && port > 0 ? port : undefined;
+}
+
+/**
+ * Accepts a boolean or the strings 'true' / 'false'; anything else uses the fallback.
+ */
+function toBoolean(value, fallback) {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  const text = String(value).trim().toLowerCase();
+  if (text === 'true') {
+    return true;
+  }
+  if (text === 'false') {
+    return false;
+  }
+  return fallback;
+}
+
 /**
  * Builds the app config. Environment variables win; config.js is the fallback.
  *
  * @param {{env?: object, loadFile?: Function}} [options] overrides for tests
- * @returns {{email?: string, epass?: string, url?: string, siteBaseUrl?: string, smtpHost?: string}}
+ * @returns {{url?: string, siteBaseUrl?: string, smtpHost?: string, smtpPort?: number,
+ *   smtpSecure: boolean, smtpUser?: string, smtpPass?: string, smtpFrom?: string,
+ *   smtpRejectUnauthorized: boolean}}
  */
 function loadConfig(options = {}) {
   const env = options.env || process.env;
@@ -42,6 +70,9 @@ function loadConfig(options = {}) {
     config[key] = fromEnv ? fromEnv : fileConfig[key];
   });
   config.siteBaseUrl = stripTrailingSlash(config.siteBaseUrl);
+  config.smtpPort = toPort(config.smtpPort);
+  config.smtpSecure = toBoolean(config.smtpSecure, false);
+  config.smtpRejectUnauthorized = toBoolean(config.smtpRejectUnauthorized, true);
   return config;
 }
 
