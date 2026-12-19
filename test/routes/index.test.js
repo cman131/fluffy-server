@@ -7,9 +7,9 @@ jest.mock('../../config', () => ({
   siteBaseUrl: 'http://localhost:3000'
 }), { virtual: true });
 
-const mockSend = jest.fn();
-jest.mock('emailjs/email', () => ({
-  server: { connect: () => ({ send: mockSend }) }
+const mockSendMails = jest.fn(() => Promise.resolve({ sent: 0, failed: 0 }));
+jest.mock('../../services/mailer', () => ({
+  sendMails: (...args) => mockSendMails(...args)
 }));
 
 jest.mock('mongodb', () => {
@@ -78,7 +78,7 @@ describe('routes/index', () => {
   let logSpy;
 
   beforeEach(() => {
-    mockSend.mockReset();
+    mockSendMails.mockClear();
     MongoClient.connect.mockReset();
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   });
@@ -277,7 +277,7 @@ describe('routes/index', () => {
         .type('form')
         .send({ email: 'a@b.com', name: 'A', address: '1 St', code: '<script>abc' });
       expect(res.status).toBe(302);
-      expect(res.headers.location).toContain('message=Unrecognized event code.');
+      expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
       expect(MongoClient.connect).not.toHaveBeenCalled();
     });
   });

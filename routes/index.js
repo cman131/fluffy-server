@@ -1,6 +1,7 @@
 var express = require('express');
 var router = express.Router();
 const ObjectId = require('mongodb').ObjectId;
+const mailer = require('../services/mailer');
 const { isValidEventCode } = require('../services/event-code');
 const { closeClient, sendServerError } = require('../services/server-error');
 
@@ -853,15 +854,8 @@ router.post('/start', function(req, res) {
 });
 
 function initiateEvent(client, db, event, config, code, hardReset = false) {
-  var email = require('emailjs/email');
-  var server = email.server.connect({
-    user: config.email,
-    password: config.epass,
-    host: 'smtp.gmail.com',
-    ssl: true
-  });
   if (!!event.santaAssignments && !hardReset) {
-    sendEmails(server, config, event.santaAssignments);
+    sendEmails(config, event.santaAssignments);
   } else {
     db.collection('participants').find({code: code}).toArray(function(err, docs) {
       if(err) {
@@ -883,7 +877,7 @@ function initiateEvent(client, db, event, config, code, hardReset = false) {
       console.log('Found a valid result after ' + attempts + ' retries.');
       console.log(participants.map(part => part.name));
 
-      sendEmails(server, config, participants);
+      sendEmails(config, participants);
 
       db.collection('events').updateOne({ code: event.code }, {
         $set: {
@@ -918,44 +912,29 @@ function hasValidPairings(participants) {
 }
 
 function sendCustomEmail(config, eventCode, recipient, message, recipientName = undefined, additionalNote = undefined) {
-  var email = require('emailjs/email');
-  var server = email.server.connect({
-    user: config.email,
-    password: config.epass,
-    host: 'smtp.gmail.com',
-    ssl: true
-  });
-
   const messageFooter = !!additionalNote ? `\n\n\nNOTE: ${additionalNote}` : `\n\n\nNOTE: Do not reply to this email. Instead use the site to send a message back: ${config.siteBaseUrl}/manage?code=${eventCode}`;
   console.log(message + messageFooter);
-  server.send(
-    {
-      text: message + messageFooter,
-      from: 'Fluffy-Server <'+config.email+'>',
-      to: recipient.name+' <'+recipient.email+'>',
-      subject: '[DoNotReply] Secret Santa - Anonymous message' + (!!recipientName ? ` from your assigned recipient, ${recipientName}` : '')
-    },
-    (err, message) => console.log(err || message)
-  )
-  console.log('email sent to ' + recipient.email);
+  mailer.sendMails(config, [{
+    text: message + messageFooter,
+    to: recipient,
+    subject: '[DoNotReply] Secret Santa - Anonymous message' + (!!recipientName ? ` from your assigned recipient, ${recipientName}` : '')
+  }]).catch((err) => console.log('email failed: ' + (err && err.message ? err.message : err)));
 }
 
-function sendEmails(server, config, participants) {
-  var emailSent = function(err, message) { console.log(err || message); };
-  for(var i=0; i<participants.length; i++) {
-    var recipient = i+1 >= participants.length ? participants[0] : participants[i+1];
-    var santa = participants[i];
-
-    server.send({
+function sendEmails(config, participants) {
+  const messages = participants.map((santa, i) => {
+    const recipient = i + 1 >= participants.length ? participants[0] : participants[i + 1];
+    return {
       text: 'You will be getting a gift for: ' + recipient.name + '. Merry Christmas!' +
         '\n\nTheir mailing address information is: \n' + recipient.address +
         (recipient.interests ? "\n\n Their interests include: \n"+recipient.interests : '')+
         "\n\n Thank you,\n - Fluffy-Server",
-      from: 'Fluffy-Server <'+config.email+'>',
-      to: santa.name+' <'+santa.email+'>',
+      to: santa,
       subject: '[DoNotReply] Secret Santa'
-    }, emailSent);
-  }
+    };
+  });
+  mailer.sendMails(config, messages)
+    .catch((err) => console.log('email failed: ' + (err && err.message ? err.message : err)));
 }
 
 function shuffle(o){
