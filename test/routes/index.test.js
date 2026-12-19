@@ -1,11 +1,9 @@
 const request = require('supertest');
 
-jest.mock('../../config', () => ({
-  url: 'mongodb://test',
-  smtpUser: 'test@example.com',
-  smtpPass: 'not-a-real-password',
-  siteBaseUrl: 'http://localhost:3000'
-}), { virtual: true });
+process.env.MONGODB_URI = 'mongodb://test';
+process.env.SMTP_USER = 'test@example.com';
+process.env.SMTP_PASS = 'not-a-real-password';
+process.env.SITE_BASE_URL = 'http://localhost:3000';
 
 const mockSendMails = jest.fn(() => Promise.resolve({ sent: 0, failed: 0 }));
 jest.mock('../../services/mailer', () => ({
