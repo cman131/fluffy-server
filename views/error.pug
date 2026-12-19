@@ -1,6 +1,16 @@
 extends layout
 
 block content
-  h1= message
-  h2= error.status
-  pre #{error.stack}
+  h1= status === 404 ? 'Page not found' : 'Something went wrong'
+  if status && status < 500 && status !== 404 && message
+    p= message
+  else if status === 404
+    p We couldn't find the page you were looking for.
+  else
+    p Sorry, something went wrong on our end. Please try again.
+  p
+    a(href='/') Back to home
+  if error && error.status
+    h2= error.status
+  if error && error.stack
+    pre #{error.stack}

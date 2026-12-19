@@ -3,8 +3,7 @@ extends layout
 block content
   link(rel='stylesheet', href='/stylesheets/registration.css')
   if failure
-    div.banner.failure
-      p Could not be added: #{message}
+    +banner('failure', 'Shipping could not be reported: ' + message)
   h1= title
   form(action='/report-shipping', method='post')
     ul.form-style-1

@@ -2,9 +2,8 @@ extends layout
 
 block content
   link(rel='stylesheet', href='/stylesheets/manage.css')
-  if isaddition || isshipped || iscreation
-    div.banner.success
-      p Successfully #{isupdated ? 'updated' : (isaddition ? 'added' : (isshipped ? 'shipped' : 'created'))}.
+  if notice
+    +banner('success', notice)
   div.center-block
     h1 #{title}
     h3 Code

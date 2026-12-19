@@ -3,8 +3,7 @@ extends layout
 block content
   link(rel='stylesheet', href='/stylesheets/registration.css')
   if failure
-    div.banner.failure
-      p Could not be created: #{message}
+    +banner('failure', 'Event could not be created: ' + message)
   h1= title
   form(action='/createevent', method='post')
     ul.form-style-1

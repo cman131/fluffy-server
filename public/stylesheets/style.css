@@ -44,21 +44,30 @@ ul {
     list-style: none;
 }
 .success {
-  background-color: rgba(130, 239, 130, 0.5);
-  color: rgb(94, 216, 94);
+  background-color: #e6f6e6;
+  color: #14501a;
+  border-left-color: #2e8b3d;
 }
 .failure {
-  background-color: rgba(239, 130, 130, 0.5);
-  color: #D83E3E;
+  background-color: #fbe9e9;
+  color: #7a1212;
+  border-left-color: #c93030;
 }
 .float-right {
   float: right;
 }
 .banner {
-  width: 100%;
-  border: inset 1px;
-  padding-left: 10px;
+  box-sizing: border-box;
+  max-width: 600px;
+  margin: 0 auto 20px;
+  padding: 10px 14px;
+  border-left: 4px solid;
   font-weight: bold;
+}
+.banner-label {
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.04em;
 }
 .center-block {
   margin: 0 auto;

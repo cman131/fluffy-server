@@ -5,6 +5,16 @@ mixin navLink(href, label)
     else
       a.nav-link(href=href)= label
 
+mixin banner(kind, text)
+  if kind === 'failure'
+    div.banner.failure(role='alert')
+      span.banner-label(aria-hidden='true') Error:
+      |  #{text}
+  else
+    div.banner.success(role='status')
+      span.banner-label(aria-hidden='true') Success:
+      |  #{text}
+
 doctype html
 html(lang='en')
   head

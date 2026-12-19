@@ -3,8 +3,7 @@ extends layout
 block content
   link(rel='stylesheet', href='/stylesheets/registration.css')
   if failure
-    div.banner.failure
-      p Event Not Found.
+    +banner('failure', 'Event Not Found.')
   h1= title
   p.subtitle What event would you like to view?
   form(action='/manage', method='get')

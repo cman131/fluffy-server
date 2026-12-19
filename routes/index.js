@@ -5,6 +5,7 @@ const emailNotes = require('../services/email-notes');
 const siteUrl = require('../services/site-url');
 const { isValidEventCode } = require('../services/event-code');
 const { sendServerError } = require('../services/server-error');
+const { noticeFromQuery } = require('../services/manage-notice');
 const { loadConfig } = require('../services/app-config');
 const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
 
@@ -422,8 +423,7 @@ router.get('/manage', async function(req, res, next) {
       code: code,
       description: events[0].description,
       isStarted: !!events[0].santaAssignments,
-      isaddition: (req.query.isaddition ? true : false),
-      iscreation: (req.query.iscreation ? true : false)
+      notice: noticeFromQuery(req.query)
     });
   });
 });
