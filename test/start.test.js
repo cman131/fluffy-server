@@ -9,16 +9,16 @@ const mailer = require('../services/mailer');
 const app = require('../app');
 
 function mockDatabase({ event, participants }) {
-  const update = jest.fn((query, change, cb) => cb(null));
+  const update = jest.fn().mockResolvedValue({ modifiedCount: 1 });
   const collections = { events: [event], participants: participants };
   const db = {
     collection: (name) => ({
-      find: () => ({ toArray: (cb) => cb(null, collections[name]) }),
+      find: () => ({ toArray: () => Promise.resolve(collections[name]) }),
       updateOne: update
     })
   };
-  const client = { db: () => db, close: jest.fn() };
-  jest.spyOn(MongoClient, 'connect').mockImplementation((url, cb) => cb(null, client));
+  const client = { db: () => db, close: jest.fn().mockResolvedValue(undefined) };
+  jest.spyOn(MongoClient, 'connect').mockResolvedValue(client);
   return { client, update };
 }
 

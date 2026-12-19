@@ -1,28 +1,23 @@
 var express = require('express');
 var router = express.Router();
-const ObjectId = require('mongodb').ObjectId;
 const mailer = require('../services/mailer');
 const emailNotes = require('../services/email-notes');
 const siteUrl = require('../services/site-url');
 const { isValidEventCode } = require('../services/event-code');
-const { closeClient, sendServerError } = require('../services/server-error');
+const { sendServerError } = require('../services/server-error');
 const { loadConfig } = require('../services/app-config');
+const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
 
-const DB_NAME = 'secretsanta';
 const config = loadConfig();
 
-function databaseConnection(req, dbFunction) {
-  var MongoClient = req.db;
-  MongoClient.connect(config.url, (err, client) => {
-    try {
-      dbFunction(err, client, err ? undefined : client.db(DB_NAME));
-    }
-    catch(e) {
-      closeClient(client);
-      sendServerError(req.res, e);
-    }
-  });
-};
+// Runs work(db) with a connected database; any failure becomes a 500 response.
+async function runWithDatabase(req, res, work) {
+  try {
+    await withDatabase(req.db, config.url, work);
+  } catch (err) {
+    sendServerError(res, err);
+  }
+}
 
 /* GET home page. */
 router.get('/', function(req, res, next) {
@@ -41,7 +36,7 @@ router.get('/create', function(req, res, next) {
   res.render('create', result);
 });
 
-router.post('/createevent', function(req, res) {
+router.post('/createevent', async function(req, res) {
   // Ensure we have required params
   if(!req.body.code || !req.body.name || !req.body.passwd) {
     console.log('Not added. Missing parameters.');
@@ -70,35 +65,25 @@ router.post('/createevent', function(req, res) {
     temp.description = req.body.description;
   }
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbeve = db.collection('events');
-      dbeve.countDocuments({code: temp.code}, function(err, count) {
-        if(err || count > 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/create?failure=true&message=Event code already taken.'+
-           '&name='+encodeURIComponent(req.body.name || '')+
-           '&code='+encodeURIComponent(req.body.code || '')+
-           '&passwd='+encodeURIComponent(req.body.passwd || '')+
-           '&description='+encodeURIComponent(req.body.description || ''));
-          return;
-        } else {
-          var cursor = dbeve.insertOne(temp, function(err) {
-            console.log('Successfully created: ' + temp.name);
-            client.close();
-            res.redirect('/manage?iscreation=true&code='+temp.code);
-          });
-        }
-      }); 
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    var dbeve = db.collection(EVENTS);
+    const count = await dbeve.countDocuments({code: temp.code});
+    if(count > 0) {
+      res.redirect('/create?failure=true&message=Event code already taken.'+
+       '&name='+encodeURIComponent(req.body.name || '')+
+       '&code='+encodeURIComponent(req.body.code || '')+
+       '&passwd='+encodeURIComponent(req.body.passwd || '')+
+       '&description='+encodeURIComponent(req.body.description || ''));
+      return;
     }
+    await dbeve.insertOne(temp);
+    console.log('Successfully created: ' + temp.name);
+    res.redirect('/manage?iscreation=true&code='+temp.code);
   });
 });
 
-router.get('/message-participant', function(req, res, next) {
+router.get('/message-participant', async function(req, res, next) {
   var result = {title: 'Secret Santa - Message a participant anonymously'};
   result.recipient = req.query.recipient || '';
   result.code = req.query.code || '';
@@ -108,10 +93,11 @@ router.get('/message-participant', function(req, res, next) {
     result.message = req.query.message || 'Issue Unknown. Contact admin.';
   }
 
-  getParticipants(result.code, req, res, (err, docs) => {
+  const docs = await getParticipants(result.code, req, res);
+  if (docs) {
     result.participants = docs;
     res.render('message-participant', result);
-  })
+  }
 });
 
 router.get('/message-santa', function(req, res, next) {
@@ -126,7 +112,7 @@ router.get('/message-santa', function(req, res, next) {
   res.render('message-santa', result);
 });
 
-router.post('/message-santa', function(req, res) {
+router.post('/message-santa', async function(req, res) {
   console.log(req.body);
   // Ensure we have required params
   if(!req.body.email || !req.body.messagebody || !req.body.code) {
@@ -158,54 +144,43 @@ router.post('/message-santa', function(req, res) {
     code: req.body.code.toUpperCase()
   };
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbeve = db.collection('events');
-      dbeve.find({code: temp.code}).toArray(function(err, events) {
-        if(err || !events || events.length <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/message-santa?failure=true&message=Unrecognized event code.'+
-            '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-            '&email='+encodeURIComponent(req.body.email || '')+
-            '&code='+encodeURIComponent(req.body.code || ''));
-          return;
-        }
-        const event = events[0];
-        if (!event.santaAssignments) {
-          client.close();
-          res.redirect('/message-santa?failure=true&message=This event has not started yet.'+
-            '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-            '&email='+encodeURIComponent(req.body.email || '')+
-            '&code='+encodeURIComponent(req.body.code || ''));
-          return;
-        }
-        const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
-        if (filteredParticipants.length <= 0) {
-          client.close();
-          res.redirect('/message-santa?failure=true&message=Email unrecognized.'+
-            '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-            '&email='+encodeURIComponent(req.body.email || '')+
-            '&code='+encodeURIComponent(req.body.code || ''));
-          return;
-        }
-        const sendingParticipant = filteredParticipants[0];
-        let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) - 1;
-        recipientIndex = recipientIndex <= -1 ? event.santaAssignments.length - 1 : recipientIndex;
-        const receivingParticipant = event.santaAssignments[recipientIndex];
-
-        sendCustomEmail(config, temp.code, receivingParticipant, temp.messagebody, sendingParticipant.name);
-        client.close();
-        res.redirect('/manage?successfuloperation=true&code='+temp.code);
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    const events = await db.collection(EVENTS).find({code: temp.code}).toArray();
+    if(!events || events.length <= 0) {
+      res.redirect('/message-santa?failure=true&message=Unrecognized event code.'+
+        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
+        '&email='+encodeURIComponent(req.body.email || '')+
+        '&code='+encodeURIComponent(req.body.code || ''));
+      return;
     }
+    const event = events[0];
+    if (!event.santaAssignments) {
+      res.redirect('/message-santa?failure=true&message=This event has not started yet.'+
+        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
+        '&email='+encodeURIComponent(req.body.email || '')+
+        '&code='+encodeURIComponent(req.body.code || ''));
+      return;
+    }
+    const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
+    if (filteredParticipants.length <= 0) {
+      res.redirect('/message-santa?failure=true&message=Email unrecognized.'+
+        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
+        '&email='+encodeURIComponent(req.body.email || '')+
+        '&code='+encodeURIComponent(req.body.code || ''));
+      return;
+    }
+    const sendingParticipant = filteredParticipants[0];
+    let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) - 1;
+    recipientIndex = recipientIndex <= -1 ? event.santaAssignments.length - 1 : recipientIndex;
+    const receivingParticipant = event.santaAssignments[recipientIndex];
+
+    sendCustomEmail(config, temp.code, receivingParticipant, temp.messagebody, sendingParticipant.name);
+    res.redirect('/manage?successfuloperation=true&code='+temp.code);
   });
 });
 
-router.post('/message-participant', function(req, res) {
+router.post('/message-participant', async function(req, res) {
   // Ensure we have required params
   if(!req.body.recipient || !req.body.messagebody || !req.body.code) {
     console.log('Not added. Missing parameters.');
@@ -229,73 +204,48 @@ router.post('/message-participant', function(req, res) {
     code: req.body.code.toUpperCase()
   };
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbpar = db.collection('participants');
-      dbpar.find({code: temp.code}).toArray(function(err, participants) {
-        if(err || !participants || participants.length <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/message-participant?failure=true&message=Unrecognized event code.'+
-          '&recipient='+encodeURIComponent(req.body.recipient || '')+
-          '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-          '&code='+encodeURIComponent(req.body.code || ''));
-          return;
-        }
-        const filteredParticipants = participants.filter(participant => participant.name.trim().toUpperCase() === temp.recipient.trim().toUpperCase());
-        if (filteredParticipants.length <= 0) {
-          client.close();
-          res.redirect('/message-participant?failure=true&message=Recipient unrecognized.'+
-            '&recipient='+encodeURIComponent(req.body.recipient || '')+
-            '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-            '&code='+encodeURIComponent(req.body.code || ''));
-          return;
-        }
-        sendCustomEmail(config, temp.code, filteredParticipants[0], temp.messagebody);
-        client.close();
-        res.redirect('/manage?successfuloperation=true&code='+temp.code);
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    const participants = await db.collection(PARTICIPANTS).find({code: temp.code}).toArray();
+    if(!participants || participants.length <= 0) {
+      res.redirect('/message-participant?failure=true&message=Unrecognized event code.'+
+      '&recipient='+encodeURIComponent(req.body.recipient || '')+
+      '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
+      '&code='+encodeURIComponent(req.body.code || ''));
+      return;
     }
+    const filteredParticipants = participants.filter(participant => participant.name.trim().toUpperCase() === temp.recipient.trim().toUpperCase());
+    if (filteredParticipants.length <= 0) {
+      res.redirect('/message-participant?failure=true&message=Recipient unrecognized.'+
+        '&recipient='+encodeURIComponent(req.body.recipient || '')+
+        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
+        '&code='+encodeURIComponent(req.body.code || ''));
+      return;
+    }
+    sendCustomEmail(config, temp.code, filteredParticipants[0], temp.messagebody);
+    res.redirect('/manage?successfuloperation=true&code='+temp.code);
   });
 });
 
-function getParticipants(code, req, res, func) {
+// Resolves with the event's participants, or with null after sending a 404/500 response.
+async function getParticipants(code, req, res) {
   if (!isValidEventCode(code)) {
     res.status(404).send({status: 404});
-    return;
+    return null;
   }
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
+  let docs = null;
+  await runWithDatabase(req, res, async (db) => {
+    const events = await db.collection(EVENTS).find({code: code}).toArray();
+    if(events.length <= 0) {
+      res.status(404).send({status: 404});
       return;
     }
-    db.collection('events').find({code: code}).toArray(function(err, events) {
-      if (err) {
-        closeClient(client);
-        sendServerError(res, err);
-        return;
-      }
-      if(events.length <= 0) {
-        res.status(404).send({status: 404});
-        client.close();
-        return;
-      }
-      db.collection('participants').find({code: code}).toArray((err, docs) => {
-        client.close();
-        if (err) {
-          sendServerError(res, err);
-          return;
-        }
-        func(err, docs);
-      });
-    });
+    docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
   });
-};
+  return docs;
+}
 
-router.get('/report-shipping', function(req, res, next) {
+router.get('/report-shipping', async function(req, res, next) {
   var result = {title: 'Secret Santa - Report shipping'};
   result.recipient = req.query.recipient || '';
   result.code = req.query.code || '';
@@ -306,10 +256,11 @@ router.get('/report-shipping', function(req, res, next) {
     result.message = req.query.message || 'Issue Unknown. Contact admin.';
   }
 
-  getParticipants(result.code, req, res, (err, docs) => {
+  const docs = await getParticipants(result.code, req, res);
+  if (docs) {
     result.participants = docs;
     res.render('report-shipping', result);
-  })
+  }
 });
 
 router.get('/registration', function(req, res, next) {
@@ -326,66 +277,46 @@ router.get('/registration', function(req, res, next) {
   res.render('registration', result);
 });
 
-router.get('/update-registration', function(req, res, next) {
+router.get('/update-registration', async function(req, res, next) {
   var code = String(req.query.code || '').toUpperCase();
   var participantId = req.query.participant_id;
   if (!isValidEventCode(code)) {
     res.status(400).send({ status: 400, message: 'Invalid event code.' });
     return;
   }
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
+  await runWithDatabase(req, res, async (db) => {
+    const events = await db.collection(EVENTS).find({code: code}).toArray();
+    if(events.length <= 0) {
+      res.status(404).send({ status: 404 });
       return;
     }
-    db.collection('events').find({code: code}).toArray(function(err, events) {
-      if (err) {
-        closeClient(client);
-        sendServerError(res, err);
-        return;
-      }
-      if(events.length <= 0) {
-        res.status(404).send({ status: 404 });
-        client.close();
-        return;
-      }
-      else if (!!events[0].santaAssignments) {
-        res.status(400).send({ status: 400, message: 'Event has already begun.' });
-        client.close();
-        return;
-      }
-      db.collection('participants').find({code: code}).toArray(function(err, docs) {
-        if (err) {
-          closeClient(client);
-          sendServerError(res, err);
-          return;
-        }
-        const participants = docs.filter(par => par._id == participantId);
-        if (participants.length <= 0) {
-          res.status(404).send({ status: 404 });
-          client.close();
-          return;
-        }
-        const participant = participants[0];
-        res.render('update-registration', {
-          title: events[0].name + ' - Update Registration',
-          code: code,
-          participant_id: participant._id,
-          name: req.query.name || participant.name,
-          email: req.query.email || '',
-          spouse: req.query.spouse || participant.spouse,
-          address: req.query.address || participant.address,
-          interests: req.query.interests || participant.interests,
-          failure: req.query.failure,
-          message: req.query.message || 'Issue Unknown. Contact admin.'
-        });
-        client.close();
-      });
+    else if (!!events[0].santaAssignments) {
+      res.status(400).send({ status: 400, message: 'Event has already begun.' });
+      return;
+    }
+    const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+    const participants = docs.filter(par => par._id == participantId);
+    if (participants.length <= 0) {
+      res.status(404).send({ status: 404 });
+      return;
+    }
+    const participant = participants[0];
+    res.render('update-registration', {
+      title: events[0].name + ' - Update Registration',
+      code: code,
+      participant_id: participant._id,
+      name: req.query.name || participant.name,
+      email: req.query.email || '',
+      spouse: req.query.spouse || participant.spouse,
+      address: req.query.address || participant.address,
+      interests: req.query.interests || participant.interests,
+      failure: req.query.failure,
+      message: req.query.message || 'Issue Unknown. Contact admin.'
     });
   });
 });
 
-router.post('/update-registration', function(req, res) {
+router.post('/update-registration', async function(req, res) {
   // Ensure we have required params
   console.log(req.body);
   if(!req.body.email || !req.body.name || !req.body.address || !req.body.code || !req.body.participant_id) {
@@ -422,6 +353,11 @@ router.post('/update-registration', function(req, res) {
      '&code='+encodeURIComponent(req.body.code || ''));
     return;
   }
+  const participantObjectId = toObjectId(req.body.participant_id);
+  if (!participantObjectId) {
+    res.status(400).send({ status: 400, message: 'Invalid participant id.' });
+    return;
+  }
 
   var temp = {
     name: req.body.name.trim(),
@@ -432,112 +368,79 @@ router.post('/update-registration', function(req, res) {
     spouse: req.body.spouse || undefined
   };
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbpar = db.collection('participants');
-      var dbeve = db.collection('events');
-      dbeve.countDocuments({code: temp.code}, function(err, count) {
-        if(err || count <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
-           '&name='+encodeURIComponent(temp.name || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&address='+encodeURIComponent(temp.address || '')+
-           '&code='+encodeURIComponent(temp.code || '')+
-           '&spouse='+encodeURIComponent(req.body.spouse || '')+
-           '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-           '&interests='+encodeURIComponent(temp.interests || ''));
-          return;
-        }
-        dbpar.find({_id: ObjectId(req.body.participant_id), code: temp.code}).toArray(function(err, results) {
-          if(err) {
-            console.log(err);
-            client.close();
-            res.redirect('/manage?code='+temp.code);
-          } else if(results.length <= 0 || results[0].email.toUpperCase() !== temp.email.toUpperCase()) {
-            console.log('Participant not recognized.');
-            client.close();
-            res.redirect('/update-registration?failure=true&message=Unrecognized participant email address.'+
-            '&name='+encodeURIComponent(req.body.name || '')+
-            '&email='+encodeURIComponent(req.body.email || '')+
-            '&address='+encodeURIComponent(req.body.address || '')+
-            '&interests='+encodeURIComponent(req.body.interests || '')+
-            '&spouse='+encodeURIComponent(req.body.spouse || '')+
-            '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-            '&code='+encodeURIComponent(req.body.code || ''));
-            return;
-          } else {
-            dbpar.updateOne({ _id: ObjectId(results[0]._id), code: temp.code }, {$set: temp}, function(err) {
-              console.log('Successfully added: ' + temp.name);
-              client.close();
-              res.redirect('/manage?isupdated=true&code='+temp.code);
-            });
-          }
-        }); 
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    var dbpar = db.collection(PARTICIPANTS);
+    var dbeve = db.collection(EVENTS);
+    const count = await dbeve.countDocuments({code: temp.code});
+    if(count <= 0) {
+      res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
+       '&name='+encodeURIComponent(temp.name || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&address='+encodeURIComponent(temp.address || '')+
+       '&code='+encodeURIComponent(temp.code || '')+
+       '&spouse='+encodeURIComponent(req.body.spouse || '')+
+       '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
+       '&interests='+encodeURIComponent(temp.interests || ''));
+      return;
     }
+    const results = await dbpar.find({_id: participantObjectId, code: temp.code}).toArray();
+    if(results.length <= 0 || results[0].email.toUpperCase() !== temp.email.toUpperCase()) {
+      console.log('Participant not recognized.');
+      res.redirect('/update-registration?failure=true&message=Unrecognized participant email address.'+
+      '&name='+encodeURIComponent(req.body.name || '')+
+      '&email='+encodeURIComponent(req.body.email || '')+
+      '&address='+encodeURIComponent(req.body.address || '')+
+      '&interests='+encodeURIComponent(req.body.interests || '')+
+      '&spouse='+encodeURIComponent(req.body.spouse || '')+
+      '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
+      '&code='+encodeURIComponent(req.body.code || ''));
+      return;
+    }
+    await dbpar.updateOne({ _id: results[0]._id, code: temp.code }, {$set: temp});
+    console.log('Successfully added: ' + temp.name);
+    res.redirect('/manage?isupdated=true&code='+temp.code);
   });
 });
 
-router.get('/manage', function(req, res, next) {
+router.get('/manage', async function(req, res, next) {
   if(!req.query.code || !isValidEventCode(req.query.code)) {
     res.render('choose', {title: 'Choose Event'});
     return;
   }
   var code = req.query.code.toUpperCase();
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
+  await runWithDatabase(req, res, async (db) => {
+    const events = await db.collection(EVENTS).find({code: code}).toArray();
+    if(events.length <= 0) {
+      res.render('choose', {title: 'Choose Event', failure: true});
       return;
     }
-    db.collection('events').find({code: code}).toArray(function(err, events) {
-      if (err) {
-        closeClient(client);
-        sendServerError(res, err);
-        return;
-      }
-      if(events.length <= 0) {
-        res.render('choose', {title: 'Choose Event', failure: true});
-        client.close();
-        return;
-      }
-      db.collection('participants').find({code: code}).toArray(function(err, docs) {
-        if (err) {
-          closeClient(client);
-          sendServerError(res, err);
-          return;
-        }
-        res.render('manage', {
-          title: events[0].name + ' - Secret Santa Event',
-          participants: docs,
-          code: code,
-          description: events[0].description,
-          isStarted: !!events[0].santaAssignments,
-          isaddition: (req.query.isaddition ? true : false),
-          iscreation: (req.query.iscreation ? true : false)
-        });
-        client.close();
-      });
+    const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+    res.render('manage', {
+      title: events[0].name + ' - Secret Santa Event',
+      participants: docs,
+      code: code,
+      description: events[0].description,
+      isStarted: !!events[0].santaAssignments,
+      isaddition: (req.query.isaddition ? true : false),
+      iscreation: (req.query.iscreation ? true : false)
     });
   });
 });
 
-router.get('/event-participants-list/:code', function(req, res) {
+router.get('/event-participants-list/:code', async function(req, res) {
   if(!req.params.code || !isValidEventCode(req.params.code)) {
     res.status(404).send({status: 404});
     return;
   }
   var code = req.params.code.toUpperCase();
-  return getParticipants(code, req, res, function(err, docs) {
+  const docs = await getParticipants(code, req, res);
+  if (docs) {
     res.send({ status: 200, items: docs });
-  });
+  }
 });
 
-router.post('/register', function(req, res) {
+router.post('/register', async function(req, res) {
   // Ensure we have required params
   if(!req.body.email || !req.body.name || !req.body.address || !req.body.code) {
     console.log('Not added. Missing parameters.');
@@ -578,58 +481,39 @@ router.post('/register', function(req, res) {
     temp.interests = req.body.interests;
   }
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbpar = db.collection('participants');
-      var dbeve = db.collection('events');
-      dbeve.countDocuments({code: temp.code}, function(err, count) {
-        if(err || count <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/registration?failure=true&message=Unrecognized event code.'+
-           '&name='+encodeURIComponent(temp.name || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&address='+encodeURIComponent(temp.address || '')+
-           '&code='+encodeURIComponent(temp.code || '')+
-           '&interests='+encodeURIComponent(temp.interests || ''));
-          return;
-        }
-        dbpar.find({code: temp.code}).toArray(function(err, results) {
-          if(err) {
-            console.log(err);
-            client.close();
-            res.redirect('/manage?isaddition=true&code='+temp.code);
-            return;
-          }
-          
-          const person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
-          if(!person) {
-            dbpar.insertOne(temp, function(err) {
-              console.log('Successfully added: ' + temp.name);
-              client.close();
-              res.redirect('/manage?isaddition=true&code='+temp.code);
-            });
-          } else {
-            console.log('Not added. Already in db.');
-            client.close();
-            res.redirect('/registration?failure=true&message=Already registered.'+
-             '&name='+encodeURIComponent(temp.name || '')+
-             '&email='+encodeURIComponent(temp.email || '')+
-             '&address='+encodeURIComponent(temp.address || '')+
-             '&code='+encodeURIComponent(temp.code || '')+
-             '&interests='+encodeURIComponent(temp.interests || ''));
-            return;
-          }
-        }); 
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    var dbpar = db.collection(PARTICIPANTS);
+    var dbeve = db.collection(EVENTS);
+    const count = await dbeve.countDocuments({code: temp.code});
+    if(count <= 0) {
+      res.redirect('/registration?failure=true&message=Unrecognized event code.'+
+       '&name='+encodeURIComponent(temp.name || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&address='+encodeURIComponent(temp.address || '')+
+       '&code='+encodeURIComponent(temp.code || '')+
+       '&interests='+encodeURIComponent(temp.interests || ''));
+      return;
     }
+    const results = await dbpar.find({code: temp.code}).toArray();
+    const person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
+    if(person) {
+      console.log('Not added. Already in db.');
+      res.redirect('/registration?failure=true&message=Already registered.'+
+       '&name='+encodeURIComponent(temp.name || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&address='+encodeURIComponent(temp.address || '')+
+       '&code='+encodeURIComponent(temp.code || '')+
+       '&interests='+encodeURIComponent(temp.interests || ''));
+      return;
+    }
+    await dbpar.insertOne(temp);
+    console.log('Successfully added: ' + temp.name);
+    res.redirect('/manage?isaddition=true&code='+temp.code);
   });
 });
 
-router.post('/report-shipping', function(req, res) {
+router.post('/report-shipping', async function(req, res) {
   console.log(req.body);
   // Ensure we have required params
   if(!req.body.email || !req.body.recipient || !req.body.code) {
@@ -667,80 +551,67 @@ router.post('/report-shipping', function(req, res) {
     temp.estimatedDeliveryDate = req.body.deliveryestimate;
   }
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbpar = db.collection('participants');
-      var dbeve = db.collection('events');
-      dbeve.find({code: temp.code}).toArray(function(err, events) {
-        if(err || !events || events.length <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
-           '&recipient='+encodeURIComponent(temp.recipient || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-           '&code='+encodeURIComponent(temp.code || ''));
-          return;
-        }
-        const event = events[0];
-        if (!event.santaAssignments) {
-          client.close();
-          res.redirect('/report-shipping?failure=true&message=This event has not started yet.'+
-           '&recipient='+encodeURIComponent(temp.recipient || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-           '&code='+encodeURIComponent(temp.code || ''));
-          return;
-        }
-        const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
-        if (filteredParticipants.length <= 0) {
-          client.close();
-          res.redirect('/report-shipping?failure=true&message=Email unrecognized.'+
-           '&recipient='+encodeURIComponent(temp.recipient || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-           '&code='+encodeURIComponent(temp.code || ''));
-          return;
-        }
-        const sendingParticipant = filteredParticipants[0];
-        let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) + 1;
-        recipientIndex = recipientIndex >= event.santaAssignments.length ? 0 : recipientIndex;
-        const receivingParticipant = event.santaAssignments[recipientIndex];
-        if (receivingParticipant.name.trim().toUpperCase() !== temp.recipient.trim().toUpperCase()) {
-          res.redirect('/report-shipping?failure=true&message=You are not '+temp.recipient.trim()+'\'s santa.'+
-           '&recipient='+encodeURIComponent(temp.recipient || '')+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-           '&code='+encodeURIComponent(temp.code || ''));
-          return;
-        }
-
-        const updateBody = {
-          giftShipped: true,
-          estimatedDeliveryDate: temp.estimatedDeliveryDate
-        };
-        console.log(updateBody)
-        dbpar.updateOne({_id: ObjectId(receivingParticipant._id), code: temp.code}, { $set: updateBody }, function(err) {
-          console.log('Successfully shipped: ' + temp.recipient);
-          client.close();
-          res.redirect('/manage?isshipped=true&code='+temp.code);
-        });
-
-        const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
-        const message = `Your secret santa package has been shipped! Keep an eye out for it. ${additionalInfo}`;
-        let footer;
-        try {
-          footer = emailNotes.buildReceivedNote(siteUrl.resolveSiteBaseUrl({ config }), temp.code);
-        } catch (noteErr) {
-          console.log('email not sent: ' + noteErr.message);
-          return;
-        }
-        sendCustomEmail(config, temp.code, receivingParticipant, message, undefined, footer);
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    var dbpar = db.collection(PARTICIPANTS);
+    var dbeve = db.collection(EVENTS);
+    const events = await dbeve.find({code: temp.code}).toArray();
+    if(!events || events.length <= 0) {
+      res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
+       '&recipient='+encodeURIComponent(temp.recipient || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
+       '&code='+encodeURIComponent(temp.code || ''));
+      return;
     }
+    const event = events[0];
+    if (!event.santaAssignments) {
+      res.redirect('/report-shipping?failure=true&message=This event has not started yet.'+
+       '&recipient='+encodeURIComponent(temp.recipient || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
+       '&code='+encodeURIComponent(temp.code || ''));
+      return;
+    }
+    const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
+    if (filteredParticipants.length <= 0) {
+      res.redirect('/report-shipping?failure=true&message=Email unrecognized.'+
+       '&recipient='+encodeURIComponent(temp.recipient || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
+       '&code='+encodeURIComponent(temp.code || ''));
+      return;
+    }
+    const sendingParticipant = filteredParticipants[0];
+    let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) + 1;
+    recipientIndex = recipientIndex >= event.santaAssignments.length ? 0 : recipientIndex;
+    const receivingParticipant = event.santaAssignments[recipientIndex];
+    if (receivingParticipant.name.trim().toUpperCase() !== temp.recipient.trim().toUpperCase()) {
+      res.redirect('/report-shipping?failure=true&message=You are not '+temp.recipient.trim()+'\'s santa.'+
+       '&recipient='+encodeURIComponent(temp.recipient || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
+       '&code='+encodeURIComponent(temp.code || ''));
+      return;
+    }
+
+    const updateBody = {
+      giftShipped: true,
+      estimatedDeliveryDate: temp.estimatedDeliveryDate
+    };
+    console.log(updateBody)
+    await dbpar.updateOne({_id: receivingParticipant._id, code: temp.code}, { $set: updateBody });
+    console.log('Successfully shipped: ' + temp.recipient);
+
+    const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
+    const message = `Your secret santa package has been shipped! Keep an eye out for it. ${additionalInfo}`;
+    try {
+      const footer = emailNotes.buildReceivedNote(siteUrl.resolveSiteBaseUrl({ config }), temp.code);
+      sendCustomEmail(config, temp.code, receivingParticipant, message, undefined, footer);
+    } catch (noteErr) {
+      console.log('email not sent: ' + noteErr.message);
+    }
+    res.redirect('/manage?isshipped=true&code='+temp.code);
   });
 });
 
@@ -755,7 +626,7 @@ router.get('/report-received', function(req, res, next) {
   res.render('report-received', result);
 });
 
-router.post('/report-received', function(req, res) {
+router.post('/report-received', async function(req, res) {
   console.log(req.body);
   // Ensure we have required params
   if(!req.body.email || !req.body.code) {
@@ -783,117 +654,80 @@ router.post('/report-received', function(req, res) {
     code: req.body.code.toUpperCase()
   };
 
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
-    } else {
-      console.log("successfully connected to the database");
-      var dbpar = db.collection('participants');
-      var dbeve = db.collection('events');
-      dbeve.countDocuments({code: temp.code}, function(err, count) {
-        if(err || count <= 0) {
-          console.log(err);
-          client.close();
-          res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
-           '&email='+encodeURIComponent(temp.email || '')+
-           '&code='+encodeURIComponent(temp.code || ''));
-          return;
-        }
-        dbpar.find({code: temp.code}).toArray(function(err, results) {
-          if(err) {
-            console.log(err);
-            client.close();
-            res.redirect('/manage?isaddition=true&code='+temp.code);
-            return;
-          }
-
-          var person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
-          if (!person) {
-            console.log('Not added. Unrecognized.');
-            client.close();
-            res.redirect('/report-received?failure=true&message=Email unrecognized.&code='+temp.code+'&email='+temp.email);
-            return;
-          } else if (!person.giftShipped) {
-            console.log('Not added. Not yet shipped.');
-            client.close();
-            res.redirect('/report-received?failure=true&message=Your gift has not yet shipped.&code='+temp.code+'&email='+temp.email);
-            return;
-          } else {
-            dbpar.updateOne({ _id: ObjectId(person._id), giftShipped: true, code: temp.code }, { $set: { giftReceived: true } }, function(err) {
-              console.log('Successfully received gift: ' + temp.email);
-              client.close();
-              res.redirect('/manage?isreceived=true&code='+temp.code);
-            });
-          }
-        }); 
-      });
+  await runWithDatabase(req, res, async (db) => {
+    console.log("successfully connected to the database");
+    var dbpar = db.collection(PARTICIPANTS);
+    var dbeve = db.collection(EVENTS);
+    const count = await dbeve.countDocuments({code: temp.code});
+    if(count <= 0) {
+      res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&code='+encodeURIComponent(temp.code || ''));
+      return;
     }
+    const results = await dbpar.find({code: temp.code}).toArray();
+    var person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
+    if (!person) {
+      console.log('Not added. Unrecognized.');
+      res.redirect('/report-received?failure=true&message=Email unrecognized.&code='+temp.code+'&email='+temp.email);
+      return;
+    } else if (!person.giftShipped) {
+      console.log('Not added. Not yet shipped.');
+      res.redirect('/report-received?failure=true&message=Your gift has not yet shipped.&code='+temp.code+'&email='+temp.email);
+      return;
+    }
+    await dbpar.updateOne({ _id: person._id, giftShipped: true, code: temp.code }, { $set: { giftReceived: true } });
+    console.log('Successfully received gift: ' + temp.email);
+    res.redirect('/manage?isreceived=true&code='+temp.code);
   });
 });
 
-router.post('/start', function(req, res) {
+router.post('/start', async function(req, res) {
   if(!req.query.code || !isValidEventCode(req.query.code) || !req.body.passwd) {
     res.status(401).send({ status: 401, body: {} });
     return;
   }
   var code = req.query.code.toUpperCase();
   var passwd = String(req.body.passwd);
-  databaseConnection(req, (err, client, db) => {
-    if (err) {
-      sendServerError(res, err);
+  await runWithDatabase(req, res, async (db) => {
+    const events = await db.collection(EVENTS).find({code: code, passwd: passwd}).toArray();
+    if(!events || events.length <= 0) {
+      res.status(401).send({ status: 401, body: {} });
       return;
     }
-    db.collection('events').find({code: code, passwd: passwd}).toArray(function(err, events) {
-      if (err) {
-        closeClient(client);
-        sendServerError(res, err);
-      } else if(!events || events.length <= 0) {
-        res.status(401).send({ status: 401, body: {} });
-        client.close();
-      } else {
-        initiateEvent(client, db, events[0], config, code, req.query.hardreset == 'true');
-        res.redirect('/manage?code=' + code);
-      }
-    });
+    await initiateEvent(db, events[0], config, code, req.query.hardreset == 'true');
+    res.redirect('/manage?code=' + code);
   });
 });
 
-function initiateEvent(client, db, event, config, code, hardReset = false) {
+async function initiateEvent(db, event, config, code, hardReset = false) {
   if (!!event.santaAssignments && !hardReset) {
     sendEmails(config, event.santaAssignments);
-  } else {
-    db.collection('participants').find({code: code}).toArray(function(err, docs) {
-      if(err) {
-        console.log(err);
-        return;
-      }
-      var participants = customize(shuffle(docs));
-      let attempts = 0;
-      const attemptLimit = 400;
-      while (!hasValidPairings(participants) && attempts < attemptLimit) {
-        participants = customize(shuffle(participants));
-        attempts += 1;
-      }
-      if (attempts >= attemptLimit) {
-        console.log(`Failed to achieve a valid match set after ${attemptLimit} attempts.`);
-        client.close();
-        return;
-      }
-      console.log('Found a valid result after ' + attempts + ' retries.');
-      console.log(participants.map(part => part.name));
-
-      sendEmails(config, participants);
-
-      db.collection('events').updateOne({ code: event.code }, {
-        $set: {
-          santaAssignments: participants
-        }
-      }, function(err) {
-        console.log('Successfully updated: ' + event.name);
-        client.close();
-      });
-    });
+    return;
   }
+  const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+  var participants = customize(shuffle(docs));
+  let attempts = 0;
+  const attemptLimit = 400;
+  while (!hasValidPairings(participants) && attempts < attemptLimit) {
+    participants = customize(shuffle(participants));
+    attempts += 1;
+  }
+  if (attempts >= attemptLimit) {
+    console.log(`Failed to achieve a valid match set after ${attemptLimit} attempts.`);
+    return;
+  }
+  console.log('Found a valid result after ' + attempts + ' retries.');
+  console.log(participants.map(part => part.name));
+
+  sendEmails(config, participants);
+
+  await db.collection(EVENTS).updateOne({ code: event.code }, {
+    $set: {
+      santaAssignments: participants
+    }
+  });
+  console.log('Successfully updated: ' + event.name);
 }
 
 // In case we need weird special handling again. Used to be for spouses
