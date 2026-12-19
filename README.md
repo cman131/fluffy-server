@@ -52,7 +52,7 @@ deploy, or the app will start without a database URL or SMTP settings.
 
 ## Deploying on Ubuntu with nginx
 Each site gets its own port, systemd unit and nginx `server_name`. Example for
-`{DOMAIN}` = `santa.conorwright.net` (served at both `{DOMAIN}` and `www.{DOMAIN}`) on port 3101:
+`{DOMAIN}` = your site's domain, e.g. `santa.example.com` (served at both `{DOMAIN}` and `www.{DOMAIN}`) on port 3101:
 
 1. Install Node (>= 20) and nginx. Install Node system-wide (e.g. from NodeSource) so `/usr/bin/node` exists.
    ```
@@ -90,7 +90,8 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
 5. nginx: DNS must have A/AAAA records for both `{DOMAIN}` and `www.{DOMAIN}`. Generate the site
    config from the template (replaces `{DOMAIN}`):
    ```
-   sed 's/{DOMAIN}/santa.conorwright.net/g' deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
+   DOMAIN=santa.example.com   # your domain
+   sed "s/{DOMAIN}/$DOMAIN/g" deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
    ```
    Set the `proxy_pass` port (must match `PORT` in the systemd unit), then enable the site:
    ```

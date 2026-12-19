@@ -1,5 +1,5 @@
-# Replace every {DOMAIN} with your domain (e.g. santa.conorwright.net), e.g.:
-#   sed "s/{DOMAIN}/santa.conorwright.net/g" deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
+# Replace every {DOMAIN} with your domain (e.g. santa.example.com), e.g.:
+#   DOMAIN=santa.example.com; sed "s/{DOMAIN}/$DOMAIN/g" deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
 # Also set the port (must match PORT in the systemd unit), then:
 #   sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
 #   sudo nginx -t && sudo systemctl reload nginx
