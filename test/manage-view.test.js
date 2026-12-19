@@ -137,9 +137,9 @@ describe('GET /manage view', () => {
     it('groups the page into event details, participants and organizer sections', async () => {
       mockDatabase({ event: { code: 'ABC', name: 'Office Party' }, participants: [] });
       const res = await request(app).get('/manage').query({ code: 'abc' });
-      expect(res.text).toMatch(/<section class="card" aria-labelledby="event-details-heading">/);
-      expect(res.text).toMatch(/<section class="card" aria-labelledby="participants-heading">/);
-      expect(res.text).toMatch(/<section class="card" aria-labelledby="organizer-heading">/);
+      expect(res.text).toMatch(/<section class="panel" aria-labelledby="event-details-heading">/);
+      expect(res.text).toMatch(/<section class="panel" aria-labelledby="participants-heading">/);
+      expect(res.text).toMatch(/<section class="panel" aria-labelledby="organizer-heading">/);
     });
   });
 

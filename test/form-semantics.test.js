@@ -157,7 +157,7 @@ describe('form semantics', () => {
 });
 
 describe('stylesheet for form semantics', () => {
-  const css = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'stylesheets', 'style.css'), 'utf8');
+  const css = require('./helpers-stylesheets').readSharedStyles();
 
   it('styles readonly inputs distinctly', () => {
     expect(css).toMatch(/input\[readonly\]/);

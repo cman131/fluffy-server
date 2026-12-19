@@ -6,7 +6,7 @@
   font-weight: bold;
 }
 
-.manage .card {
+.manage .panel {
   margin-bottom: var(--space-md);
   padding: var(--space-sm) 14px;
   border: 1px solid var(--color-border);
@@ -123,7 +123,7 @@
 }
 
 .manage .status-pill.received {
-  color: #ffffff;
+  color: var(--color-white);
   background-color: var(--color-state-received);
   border-color: var(--color-state-received);
 }

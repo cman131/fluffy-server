@@ -1,0 +1,131 @@
+/* Element defaults, page chrome and layout utilities */
+body {
+  padding: 0;
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-page);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.2;
+}
+
+h1 {
+  overflow-wrap: break-word;
+  font-size: var(--font-size-2xl);
+}
+
+a {
+  color: var(--color-text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+header :focus-visible {
+  outline-color: var(--color-tinsel);
+}
+
+ul {
+  list-style: none;
+}
+
+header {
+  top: 0;
+  margin: 0;
+  min-height: 40px;
+  background: var(--color-ink);
+  color: var(--color-slip);
+}
+
+#main {
+  padding: 24px 16px;
+}
+
+@media (min-width: 600px) {
+  #main {
+    padding: 50px;
+  }
+}
+
+div.container {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-right: auto;
+  margin-left: auto;
+  padding: 5px;
+}
+
+#logo {
+  display: block;
+  padding: 10px 20px 10px;
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--color-slip);
+}
+
+header .nav {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 10px 0 0;
+  padding: 0;
+}
+
+header .nav li {
+  margin-left: 5px;
+  margin-right: 5px;
+  padding: 10px 15px 10px;
+}
+
+header .nav li a {
+  color: var(--color-slip);
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+header .nav li a:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+header .nav li a.active {
+  opacity: 1;
+  font-weight: bold;
+  border-bottom: 2px solid var(--color-tinsel);
+}
+
+/* Layout utilities */
+.center-block {
+  margin: 0 auto;
+  max-width: 500px;
+}
+
+.lead {
+  max-width: 40em;
+  font-size: var(--font-size-lg);
+}
+
+.centered,
+.subtitle {
+  width: 100%;
+  text-align: center;
+}
+
+/* Motion: respect the user's preference everywhere */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,54 @@
+:root {
+  /* Name-draw palette */
+  --color-ink: #1C2541;
+  --color-slip: #F4F6FA;
+  --color-berry: #B3265F;
+  --color-pine: #1F6F63;
+  --color-tinsel: #E8B931;
+  --color-white: #ffffff;
+
+  /* Semantic aliases */
+  --color-text: var(--color-ink);
+  --color-muted: #4A5370;
+  --color-surface: var(--color-slip);
+  --color-page: var(--color-white);
+  --color-primary: #B3265F;
+  --color-primary-hover: #8F1E4B;
+  --color-on-primary: var(--color-white);
+  --color-focus: var(--color-berry);
+  --color-focus-ring: var(--color-berry);
+  --color-border: #B8BFD0;
+  --color-disabled-bg: #D9DDE8;
+  --color-disabled-border: #8B93AB;
+  --color-required: #B3261E;
+
+  /* Banners */
+  --color-success-bg: #e6f6e6;
+  --color-success-text: #14501a;
+  --color-success-border: #2e8b3d;
+  --color-failure-bg: #fbe9e9;
+  --color-failure-text: #7a1212;
+  --color-failure-border: #c93030;
+
+  /* Participant states (waiting, shipped, received) */
+  --color-state-waiting-text: #8a2a00;
+  --color-state-waiting-bg: #fde8dc;
+  --color-state-shipped: var(--color-tinsel);
+  --color-state-received: var(--color-pine);
+
+  /* Type */
+  --font-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --font-family-base: "Atkinson Hyperlegible", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-size-base: 16px;
+  --font-size-small: 0.875rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.5rem;
+  --font-size-2xl: 2.25rem;
+
+  /* Space and shape */
+  --space-xs: 4px;
+  --space-sm: 10px;
+  --space-md: 20px;
+  --radius-sm: 3px;
+  --radius-slip: 6px;
+}

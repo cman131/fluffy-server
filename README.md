@@ -107,7 +107,7 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    ```
    curl -I https://{DOMAIN}/
    curl -I https://www.{DOMAIN}/
-   curl -I https://{DOMAIN}/stylesheets/style.css
+   curl -I https://{DOMAIN}/stylesheets/base.css
    ```
 
 Later updates: run `/srv/fluffy-server/deploy/deploy.sh` as your personal user, from any

@@ -155,7 +155,10 @@ describe('rendered views', () => {
     it('loads the shared stylesheet from the head on form pages', async () => {
       const res = await request(app).get('/create');
       const [head, body] = res.text.split('</head>');
-      expect(head).toContain('href="/stylesheets/style.css"');
+      ['tokens', 'base', 'components'].forEach((name) => {
+        expect(head).toContain('href="/stylesheets/' + name + '.css"');
+      });
+      expect(head).not.toContain('/stylesheets/style.css');
       expect(body).not.toContain('<link');
       expect(res.text).not.toContain('registration.css');
     });

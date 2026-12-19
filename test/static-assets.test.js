@@ -4,11 +4,13 @@ const request = require('supertest');
 const app = require('../app');
 
 describe('static assets', () => {
-  it('serves /stylesheets/style.css as text/css when requested', async () => {
-    const res = await request(app).get('/stylesheets/style.css');
+  ['tokens', 'base', 'components'].forEach((name) => {
+    it('serves /stylesheets/' + name + '.css as text/css when requested', async () => {
+      const res = await request(app).get('/stylesheets/' + name + '.css');
 
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toMatch(/text\/css/);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/text\/css/);
+    });
   });
 
   it('serves /stylesheets/manage.css as text/css when requested', async () => {
