@@ -8,27 +8,27 @@ block content
   form(action='/update-registration?participant_id=' + participant_id, method='post')
     input(type='hidden', name='participant_id', id='participant_id', value=participant_id, data-spouse-id=spouse)
     input(type='hidden', name='code', id='code', value=code)
-    ul.form-style-1
-      li
-        label Event Code
-        span.static-value #{code}
-      li
+    div.form-style-1
+      div.form-row
+        label(for='code-display') Event Code
+        output.static-value#code-display #{code}
+      div.form-row
         label(for='name') Name
           span.required(aria-hidden='true') *
         input.field-long(name='name', type='text', id='name', value=name, required=true, autocomplete='name')
-      li
+      div.form-row
         +spousePicker(participant_id, spouse)
-      li
+      div.form-row
         label(for='email') Email Address
           span.required(aria-hidden='true') *
         input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
         p.field-hint Enter the email address you registered with to confirm it's you.
-      li
+      div.form-row
         label(for='address') Mailing Address
           span.required(aria-hidden='true') *
         textarea.field-long.field-textarea(name='address', required=true, autocomplete='street-address', id='address', placeholder='The address or addresses your secret santa should mail your gift to') #{address}
-      li
+      div.form-row
         label(for='interests') Interests
         textarea.field-long.field-textarea(name='interests', id='interests', placeholder='List out some hobbies and things you are interested in to help your santa :)') #{interests}
-      li.button
+      div.form-row.button
         input(type='submit', value='Save changes', id='submit-button')

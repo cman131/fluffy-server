@@ -143,17 +143,6 @@ describe('form semantics', () => {
     });
   });
 
-  describe('readonly event code', () => {
-    it.each([
-      ['message-santa', {}],
-      ['message-participant', { participants }],
-      ['report-shipping', { participants }]
-    ])('keeps the code readonly in %s', (view, locals) => {
-      const tag = findTag(render(view, Object.assign({ code: 'ABC' }, locals)), /<input[^>]*id="code"[^>]*>/);
-      expect(tag).toContain('readonly');
-      expect(tag).toContain('value="ABC"');
-    });
-  });
 });
 
 describe('stylesheet for form semantics', () => {

@@ -1,12 +1,13 @@
 extends layout
+include form-fields
 
 block content
   if failure
     +banner('failure', 'Shipping could not be reported: ' + message)
   h1.centered= title
   form(action='/report-shipping', method='post')
-    ul.form-style-1
-      li
+    div.form-style-1
+      div.form-row
         fieldset(id='recipient-selection')
           legend Select gift recipient
             span.required(aria-hidden='true') *
@@ -18,17 +19,14 @@ block content
                 else
                   input(type='radio', name='recipient', value=participant.name, required=true)
                 span=participant.name
-      li
-        label(for='code') Event Code
-          span.required(aria-hidden='true') *
-        input.field-long(name='code', type='text', id='code', value=code, readonly=true, required=true)
-      li
+      +codeField(code)
+      div.form-row
         label(for='email') Your Email Address
           span.required(aria-hidden='true') *
         input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
-      li
+      div.form-row
         label(for='deliveryestimate') Estimated Date of Delivery
         p.field-hint(id='deliveryestimate-hint') Optional. Pick the date you expect the gift to arrive.
         input.field-long(name='deliveryestimate', type='date', id='deliveryestimate', value=deliveryestimate, aria-describedby='deliveryestimate-hint')
-      li.button
+      div.form-row.button
         input(type='submit', value='Report shipping')

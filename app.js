@@ -4,6 +4,11 @@ var logger = require('morgan');
 var cookieParser = require('cookie-parser');
 
 var routes = require('./routes/index');
+var eventCode = require('./services/event-code');
+
+var EVENT_CODE_MIN_LENGTH = eventCode.EVENT_CODE_MIN_LENGTH;
+var EVENT_CODE_MAX_LENGTH = eventCode.EVENT_CODE_MAX_LENGTH;
+var EVENT_CODE_HTML_PATTERN = eventCode.EVENT_CODE_HTML_PATTERN;
 
 var db = require('mongodb').MongoClient;
 
@@ -20,6 +25,11 @@ app.use(function(req, res, next) {
   res.locals.currentPath = req.path;
   next();
 });
+
+// Event code rules shared by every form (see views/form-fields.pug)
+app.locals.codeMinLength = EVENT_CODE_MIN_LENGTH;
+app.locals.codeMaxLength = EVENT_CODE_MAX_LENGTH;
+app.locals.codePattern = EVENT_CODE_HTML_PATTERN;
 
 // view engine setup
 app.set('views', path.join(__dirname, 'views'));

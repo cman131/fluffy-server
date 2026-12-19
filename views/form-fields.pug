@@ -1,0 +1,13 @@
+//- Shared form field mixins. Event code rules come from app.locals
+//- (codeMinLength, codeMaxLength, codePattern) so every page validates alike.
+
+mixin requiredMark()
+  span.required(aria-hidden='true') *
+
+mixin codeField(value, hint)
+  - var rules = codeMinLength + '-' + codeMaxLength + ' letters, numbers or underscores'
+  div.form-row
+    label(for='code') Event Code
+      +requiredMark()
+    p.field-hint(id='code-hint')= hint || ('Use ' + rules)
+    input.field-long(name='code', type='text', id='code', value=value, required=true, minlength=codeMinLength, maxlength=codeMaxLength, pattern=codePattern, title=rules, autocomplete='off', aria-describedby='code-hint')

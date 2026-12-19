@@ -1,4 +1,5 @@
 extends layout
+include form-fields
 
 block content
   if failure
@@ -6,10 +7,7 @@ block content
   h1.centered= title
   p.subtitle What event would you like to view?
   form(action='/manage', method='get')
-    ul.form-style-1
-      li
-        label(for='code') Event Code
-          span.required *
-        input.field-long(name='code', type='text', id='code', value=code)
-      li.button
+    div.form-style-1
+      +codeField(code)
+      div.form-row.button
         input(type='submit', value='View')
