@@ -125,15 +125,15 @@
 }
 
 .manage .status-pill.shipped {
-  color: #5c4a00;
-  background-color: #fff4c2;
-  border-color: #5c4a00;
+  color: var(--color-ink);
+  background-color: var(--color-state-shipped);
+  border-color: var(--color-ink);
 }
 
 .manage .status-pill.received {
-  color: #14501a;
-  background-color: #e6f6e6;
-  border-color: #14501a;
+  color: #ffffff;
+  background-color: var(--color-state-received);
+  border-color: var(--color-state-received);
 }
 
 .manage .delivery-estimate {

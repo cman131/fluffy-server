@@ -27,7 +27,7 @@ async function runWithDatabase(req, res, work) {
 
 /* GET home page. */
 router.get('/', function(req, res, next) {
-  res.render('index', { title: 'Fluffy Server - Secret Santa' });
+  res.render('index', { title: 'Secret Santa' });
 });
 
 router.get('/create', function(req, res, next) {

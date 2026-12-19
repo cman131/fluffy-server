@@ -3,13 +3,20 @@ extends layout
 block content
   h1= title
   p.lead Organize a Secret Santa gift exchange: create an event, let everyone register with their interests, and we will email each person who they are buying for.
-  div.cards
-    a.card(href='/create')
-      h2 Create an event
-      p Start a new gift exchange and get a code to share.
-    a.card(href='/registration')
-      h2 Join an event
-      p Have an event code? Sign up and share your interests.
-    a.card(href='/manage')
-      h2 View an event
-      p See who has signed up and track gift shipping.
+  ol.steps
+    li.step
+      h2 Create
+      p Start a new gift exchange and get an event code.
+    li.step
+      h2 Share
+      p Send the code to everyone so they can sign up and share their interests.
+    li.step
+      h2 Launch
+      p When everyone has joined, launch the draw and each person is emailed who they are buying for.
+    li.step
+      h2 Ship
+      p Track gift shipping and receipt as the big day approaches.
+  div.actions
+    a.action.primary(href='/create') Create an event
+    a.action.secondary(href='/registration') Join an event
+    a.action.secondary(href='/manage') View an event

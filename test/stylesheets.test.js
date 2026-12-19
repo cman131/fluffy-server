@@ -55,8 +55,46 @@ describe('stylesheets', () => {
     it('declares each brand color only once, in the :root tokens', () => {
       allCss().forEach((file) => {
         const css = file === 'style.css' ? styleWithoutRoot : readStylesheet(file);
-        expect(css).not.toMatch(/#4B99AD|#88D5E9|#BEBEBE/i);
+        expect(css).not.toMatch(/#1C2541|#F4F6FA|#B3265F|#1F6F63|#E8B931/i);
       });
+    });
+
+    it('replaces the legacy teal palette with the name-draw palette', () => {
+      expect(rootBlock[0]).toMatch(/#1C2541/i);
+      expect(rootBlock[0]).toMatch(/--color-primary:\s*#B3265F/i);
+      expect(rootBlock[0]).toMatch(/#F4F6FA/i);
+      expect(rootBlock[0]).toMatch(/#1F6F63/i);
+      expect(rootBlock[0]).toMatch(/#E8B931/i);
+      allCss().forEach((file) => {
+        expect(readStylesheet(file)).not.toMatch(/#4B99AD|#88D5E9|#9FD4E4|#EDFBFB|#5a9fb5/i);
+      });
+    });
+
+    it('defines semantic state colors and a type scale as tokens', () => {
+      expect(rootBlock[0]).toMatch(/--color-state-shipped:/);
+      expect(rootBlock[0]).toMatch(/--color-state-received:/);
+      expect(rootBlock[0]).toMatch(/--font-display:.*Bricolage Grotesque/);
+      expect(rootBlock[0]).toMatch(/--font-family-base:.*Atkinson Hyperlegible/);
+      expect(rootBlock[0]).toMatch(/--font-size-base:\s*16px/);
+      expect(rootBlock[0]).toMatch(/--font-size-lg:/);
+    });
+
+    it('uses a unitless body line-height', () => {
+      expect(style).toMatch(/body\s*\{[^}]*line-height:\s*1\.5\s*;/);
+    });
+
+    it('has a flat header with no gradient or text-shadow', () => {
+      expect(style).not.toMatch(/linear-gradient/);
+      expect(style).not.toMatch(/text-shadow/);
+    });
+
+    it('takes the shipped and received pill colors from the state tokens', () => {
+      expect(manage).toMatch(/\.status-pill\.shipped[^}]*var\(--color-state-shipped/);
+      expect(manage).toMatch(/\.status-pill\.received[^}]*var\(--color-state-received/);
+    });
+
+    it('limits motion and respects prefers-reduced-motion', () => {
+      expect(style).toMatch(/prefers-reduced-motion:\s*reduce/);
     });
 
     it('defines shared form styles exactly once, in style.css', () => {
