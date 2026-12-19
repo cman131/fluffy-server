@@ -1,8 +1,37 @@
-const DEFAULT_SMTP_HOST = 'smtp.gmail.com';
+const nodemailer = require('nodemailer');
 
-// emailjs 6.x is ESM-only, so it has to be loaded with a dynamic import from CommonJS.
-function loadEmailjs() {
-  return import('emailjs');
+const SENDER_NAME = 'Fluffy-Server';
+
+/**
+ * Builds an SMTP transport from the app config, or returns null when SMTP is not
+ * configured (no host or port).
+ */
+function createTransporter(config) {
+  if (!config.smtpHost || !config.smtpPort) {
+    return null;
+  }
+
+  const options = {
+    host: config.smtpHost,
+    port: config.smtpPort,
+    secure: config.smtpSecure === true,
+    auth: {
+      user: config.smtpUser,
+      pass: config.smtpPass
+    }
+  };
+  if (config.smtpRejectUnauthorized === false) {
+    options.tls = { rejectUnauthorized: false };
+  }
+  return nodemailer.createTransport(options);
+}
+
+function formatSender(config) {
+  const address = config.smtpFrom || config.smtpUser;
+  if (!address) {
+    return undefined;
+  }
+  return address.includes('<') ? address : SENDER_NAME + ' <' + address + '>';
 }
 
 function toRecipient(person) {
@@ -12,47 +41,56 @@ function toRecipient(person) {
 function buildMessage(config, { text, subject, to }) {
   return {
     text: text,
-    from: 'Fluffy-Server <' + config.email + '>',
+    from: formatSender(config),
     to: toRecipient(to),
     subject: subject
   };
 }
 
+function errorMessage(err) {
+  return err && err.message ? err.message : err;
+}
+
+function logInsteadOfSending(messages) {
+  messages.forEach((message) => {
+    console.log('SMTP not configured; email not sent to ' + message.to.email + ' (subject: ' + message.subject + ')');
+  });
+  return { sent: messages.length, failed: 0 };
+}
+
 /**
- * Sends each message over a single SMTP connection and always closes it.
- * A failure for one message is logged and does not stop the rest.
+ * Sends each message over a single SMTP transport and always closes it.
+ * A failure for one message is logged and does not stop the rest. When SMTP is
+ * not configured the messages are logged (recipient and subject only) and counted
+ * as sent, so local development works without a mail server.
  *
- * @param {{email: string, epass: string, smtpHost?: string}} config SMTP credentials
+ * @param {object} config app config from loadConfig (smtpHost, smtpPort, smtpSecure,
+ *   smtpUser, smtpPass, smtpFrom, smtpRejectUnauthorized)
  * @param {Array<{text: string, subject: string, to: {name: string, email: string}}>} messages
- * @param {{loadEmailjs?: Function}} [options] override the emailjs loader (tests)
  * @returns {Promise<{sent: number, failed: number}>}
  */
-async function sendMails(config, messages, options = {}) {
-  const load = options.loadEmailjs || loadEmailjs;
-  const { SMTPClient } = await load();
-  const client = new SMTPClient({
-    user: config.email,
-    password: config.epass,
-    host: config.smtpHost || DEFAULT_SMTP_HOST,
-    ssl: true
-  });
+async function sendMails(config, messages) {
+  const transporter = createTransporter(config);
+  if (!transporter) {
+    return logInsteadOfSending(messages);
+  }
 
   const result = { sent: 0, failed: 0 };
   try {
     for (const message of messages) {
       try {
-        await client.sendAsync(buildMessage(config, message));
+        await transporter.sendMail(buildMessage(config, message));
         result.sent += 1;
         console.log('email sent to ' + message.to.email);
       } catch (err) {
         result.failed += 1;
-        console.log('email to ' + message.to.email + ' failed: ' + (err && err.message ? err.message : err));
+        console.log('email to ' + message.to.email + ' failed: ' + errorMessage(err));
       }
     }
   } finally {
-    client.close();
+    transporter.close();
   }
   return result;
 }
 
-module.exports = { sendMails, buildMessage };
+module.exports = { sendMails, buildMessage, createTransporter };
