@@ -43,12 +43,53 @@ wait_until_healthy() {
   return 1
 }
 
+# Older installs generated their nginx site from a template that aliased /stylesheets/ to
+# this checkout. nginx (www-data) cannot read the checkout, so that location 403s and every
+# page loses its CSS. Strip it from any site config that points at this checkout so Express
+# serves the assets. A no-op once the config is clean.
+remove_nginx_static_alias() {
+  local filter="$PWD/deploy/strip-nginx-static-alias.awk"
+  local config stripped backup changed=0
+  local configs
+  configs=$(sudo grep --recursive --files-with-matches --fixed-strings --no-messages \
+    "alias $PWD/public/" /etc/nginx/sites-available /etc/nginx/conf.d || true)
+
+  for config in $configs; do
+    stripped=$(mktemp)
+    sudo awk -f "$filter" "$config" > "$stripped"
+    if cmp --silent "$stripped" "$config"; then
+      rm -f "$stripped"
+      continue
+    fi
+    backup="$config.bak-$(date +%Y%m%d%H%M%S)"
+    sudo cp --preserve=all "$config" "$backup"
+    sudo cp "$stripped" "$config"
+    rm -f "$stripped"
+    echo "Removed the nginx /stylesheets/ alias from $config (backup: $backup)."
+    changed=1
+  done
+
+  [ "$changed" -eq 1 ] || return 0
+  if sudo nginx -t; then
+    sudo systemctl reload nginx
+  else
+    echo "nginx -t failed after editing; restoring the previous config." >&2
+    for config in $configs; do
+      backup=$(ls -1t "$config".bak-* 2>/dev/null | head -n 1 || true)
+      [ -z "$backup" ] || sudo cp --preserve=all "$backup" "$config"
+    done
+    return 1
+  fi
+}
+
 git pull --ff-only
 npm ci --omit=dev
 
 # New files get your default group; the service user (fluffy) must be able to read them.
 sudo chown -R "$USER":fluffy .
 chmod -R g+rX,o-rwx .
+
+remove_nginx_static_alias
 
 sudo systemctl restart "$SERVICE"
 # status exits non-zero for a crashed unit; the health check below reports that with logs.

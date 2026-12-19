@@ -116,3 +116,10 @@ fixes permissions, restarts the service, then polls `http://127.0.0.1:<PORT>/` (
 from the systemd unit) for up to 15 seconds. If the app doesn't respond, it prints the recent
 service logs and exits non-zero. Any failure prints the `git reset --hard <previous commit>`
 command to roll back; the script never rolls back on its own.
+
+The script also removes any legacy `location /stylesheets/ { alias ... }` block that points at
+this checkout from `/etc/nginx/sites-available` and `/etc/nginx/conf.d` (older templates
+included it, and it 403s because `www-data` can't read the checkout, leaving pages unstyled).
+It backs the file up as `<file>.bak-<timestamp>`, runs `nginx -t`, and reloads nginx (restoring
+the backup if the test fails). Because bash is still running the pre-update script during the
+first deploy after this change, run `deploy.sh` a second time to apply it.
