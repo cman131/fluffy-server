@@ -23,7 +23,7 @@
 
     const participantIdEl = document.querySelector('#participant_id');
     const participantId = participantIdEl ? participantIdEl.value : undefined;
-    const existingSpouse = participantIdEl ? participantIdEl.getAttribute('spouseId') : undefined;
+    const existingSpouse = participantIdEl ? participantIdEl.getAttribute('data-spouse-id') : undefined;
 
     const code = codeEl.value;
     fetch('/event-participants-list/' + code).then(response => {
@@ -68,7 +68,7 @@
 </div>
 <script>
   const participantIdEl = document.querySelector('#participant_id');
-  const existingSpouse = participantIdEl ? participantIdEl.getAttribute('spouseId') : undefined;
+  const existingSpouse = participantIdEl ? participantIdEl.getAttribute('data-spouse-id') : undefined;
   if (!!participantIdEl && !!existingSpouse) {
     lockCode(false);
   }
