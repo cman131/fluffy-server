@@ -1,4 +1,10 @@
-const { EVENT_CODE_PATTERN, isValidEventCode } = require('../../services/event-code');
+const {
+  EVENT_CODE_PATTERN,
+  EVENT_CODE_MIN_LENGTH,
+  EVENT_CODE_MAX_LENGTH,
+  EVENT_CODE_HTML_PATTERN,
+  isValidEventCode
+} = require('../../services/event-code');
 
 describe('isValidEventCode', () => {
   let logSpy;
@@ -11,11 +17,12 @@ describe('isValidEventCode', () => {
     logSpy.mockRestore();
   });
 
-  it('accepts codes of 3 to 7 word characters and rejects longer ones', () => {
+  it('accepts codes of 3 to 12 word characters and rejects longer ones', () => {
     expect(isValidEventCode('abc')).toBe(true);
-    expect(isValidEventCode('XMAS2026')).toBe(false);
     expect(isValidEventCode('XMAS26')).toBe(true);
-    expect(isValidEventCode('abcdefg')).toBe(true);
+    expect(isValidEventCode('SANTA2026')).toBe(true);
+    expect(isValidEventCode('abcdefghijkl')).toBe(true);
+    expect(isValidEventCode('abcdefghijklm')).toBe(false);
   });
 
   it('rejects codes with leading junk before valid characters', () => {
@@ -42,6 +49,12 @@ describe('isValidEventCode', () => {
   });
 
   it('exposes the anchored pattern as the single source of truth', () => {
-    expect(EVENT_CODE_PATTERN.source).toBe('^\\w{3,7}$');
+    expect(EVENT_CODE_PATTERN.source).toBe('^\\w{3,12}$');
+  });
+
+  it('exposes the length limits and an unanchored pattern for HTML forms', () => {
+    expect(EVENT_CODE_MIN_LENGTH).toBe(3);
+    expect(EVENT_CODE_MAX_LENGTH).toBe(12);
+    expect(EVENT_CODE_HTML_PATTERN).toBe('\\w{3,12}');
   });
 });
