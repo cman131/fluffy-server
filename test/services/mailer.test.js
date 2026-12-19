@@ -60,6 +60,16 @@ describe('mailer', () => {
       expect(fake.close).toHaveBeenCalledTimes(1);
     });
 
+    it('uses the configured SMTP host when one is set', async () => {
+      const fake = fakeEmailjs(jest.fn().mockResolvedValue({}));
+
+      await sendMails({ ...config, smtpHost: 'smtp.example.org' }, [
+        { text: 'a', subject: 'S', to: pat }
+      ], { loadEmailjs: fake.loadEmailjs });
+
+      expect(fake.constructed[0].host).toBe('smtp.example.org');
+    });
+
     it('keeps sending and counts failures when one message fails', async () => {
       const sendAsync = jest.fn()
         .mockRejectedValueOnce(new Error('mailbox full'))

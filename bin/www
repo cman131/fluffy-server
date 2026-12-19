@@ -22,10 +22,11 @@ app.set('port', port);
 var server = http.createServer(app);
 
 /**
- * Listen on provided port, on all network interfaces.
+ * Listen on provided port, on loopback only (nginx is the public entry point).
+ * Set HOST to override (e.g. HOST=0.0.0.0 for local containers).
  */
 
-server.listen(port);
+server.listen(port, process.env.HOST || '127.0.0.1');
 server.on('error', onError);
 server.on('listening', onListening);
 

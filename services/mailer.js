@@ -1,4 +1,4 @@
-const SMTP_HOST = 'smtp.gmail.com';
+const DEFAULT_SMTP_HOST = 'smtp.gmail.com';
 
 // emailjs 6.x is ESM-only, so it has to be loaded with a dynamic import from CommonJS.
 function loadEmailjs() {
@@ -22,7 +22,7 @@ function buildMessage(config, { text, subject, to }) {
  * Sends each message over a single SMTP connection and always closes it.
  * A failure for one message is logged and does not stop the rest.
  *
- * @param {{email: string, epass: string}} config SMTP credentials
+ * @param {{email: string, epass: string, smtpHost?: string}} config SMTP credentials
  * @param {Array<{text: string, subject: string, to: {name: string, email: string}}>} messages
  * @param {{loadEmailjs?: Function}} [options] override the emailjs loader (tests)
  * @returns {Promise<{sent: number, failed: number}>}
@@ -33,7 +33,7 @@ async function sendMails(config, messages, options = {}) {
   const client = new SMTPClient({
     user: config.email,
     password: config.epass,
-    host: SMTP_HOST,
+    host: config.smtpHost || DEFAULT_SMTP_HOST,
     ssl: true
   });
 

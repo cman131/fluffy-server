@@ -4,11 +4,12 @@ const ObjectId = require('mongodb').ObjectId;
 const mailer = require('../services/mailer');
 const { isValidEventCode } = require('../services/event-code');
 const { closeClient, sendServerError } = require('../services/server-error');
+const { loadConfig } = require('../services/app-config');
 
 const DB_NAME = 'secretsanta';
+const config = loadConfig();
 
 function databaseConnection(req, dbFunction) {
-  var config = require('../config');
   var MongoClient = req.db;
   MongoClient.connect(config.url, (err, client) => {
     try {
@@ -149,7 +150,6 @@ router.post('/message-santa', function(req, res) {
     return;
   }
 
-  var config = require('../config');
   var temp = {
     messagebody: req.body.messagebody,
     email: req.body.email.trim(),
@@ -221,7 +221,6 @@ router.post('/message-participant', function(req, res) {
     return;
   }
 
-  var config = require('../config');
   var temp = {
     recipient: req.body.recipient.trim(),
     messagebody: req.body.messagebody,
@@ -729,7 +728,6 @@ router.post('/report-shipping', function(req, res) {
         });
 
         const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
-        const config = require('../config');
         const message = `Your secret santa package has been shipped! Keep an eye out for it. ${additionalInfo}`;
         const footer = `And make sure you report it as received on the site once you have it: ${config.siteBaseUrl}/manage?code=${temp.code}`;
         sendCustomEmail(config, temp.code, receivingParticipant, message, undefined, footer);
@@ -830,7 +828,6 @@ router.post('/start', function(req, res) {
     res.status(401).send({ status: 401, body: {} });
     return;
   }
-  var config = require('../config');
   var code = req.query.code.toUpperCase();
   var passwd = String(req.body.passwd);
   databaseConnection(req, (err, client, db) => {

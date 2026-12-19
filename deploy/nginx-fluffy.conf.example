@@ -1,0 +1,22 @@
+# Copy to /etc/nginx/sites-available/fluffy-server, edit server_name and the
+# port (must match PORT in the systemd unit), then:
+#   sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d fluffy.example.com
+server {
+    listen 80;
+    server_name fluffy.example.com;
+
+    # Optional: let nginx serve static assets directly.
+    location /stylesheets/ {
+        alias /srv/fluffy-server/public/stylesheets/;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3101;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

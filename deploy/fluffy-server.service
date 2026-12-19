@@ -1,0 +1,18 @@
+[Unit]
+Description=fluffy-server (Secret Santa manager)
+After=network.target
+
+[Service]
+Type=simple
+User=fluffy
+WorkingDirectory=/srv/fluffy-server
+# Secrets and per-site settings (see README "Deploying on Ubuntu with nginx").
+EnvironmentFile=/etc/fluffy-server.env
+Environment=NODE_ENV=production
+Environment=PORT=3101
+ExecStart=/usr/bin/node bin/www
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
