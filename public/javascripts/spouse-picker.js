@@ -9,26 +9,16 @@
   var codeEl = document.querySelector('#code');
   var button = document.querySelector('#lock-code-button');
   var status = document.querySelector('#spouse-status');
-  var changeLink = document.querySelector('#change-code-link');
   var selection = document.querySelector('#spouse-selection');
   var options = document.querySelector('#spouse-options');
 
   var participantId = root.getAttribute('data-participant-id') || '';
   var existingSpouse = root.getAttribute('data-spouse-id') || '';
   var editingParticipant = participantId !== '';
+  var loadedCode = '';
 
   function setStatus(message) {
     status.textContent = message;
-  }
-
-  function lockCode() {
-    if (!editingParticipant) {
-      codeEl.setAttribute('readonly', 'readonly');
-    }
-  }
-
-  function unlockCode() {
-    codeEl.removeAttribute('readonly');
   }
 
   function clearOptions() {
@@ -50,28 +40,26 @@
 
   function showOptions(participants) {
     clearOptions();
-    options.appendChild(createOption('', 'N/A', existingSpouse === ''));
+    options.appendChild(createOption('', 'No one', existingSpouse === ''));
     participants.forEach(function (participant) {
       options.appendChild(createOption(participant._id, participant.name, participant._id === existingSpouse));
     });
     selection.hidden = false;
   }
 
-  function showPicker(participants) {
+  function showPicker(participants, code) {
     showOptions(participants);
-    lockCode();
-    button.hidden = true;
-    changeLink.hidden = editingParticipant;
+    loadedCode = code;
     setStatus('');
   }
 
-  function resetPicker() {
+  function onCodeChanged() {
+    if (loadedCode === '' || codeEl.value.trim() === loadedCode) {
+      return;
+    }
     clearOptions();
-    unlockCode();
-    button.hidden = false;
-    button.disabled = false;
-    changeLink.hidden = true;
-    setStatus('');
+    loadedCode = '';
+    setStatus('Event code changed. Choose who not to match with again.');
   }
 
   function fetchParticipants(code) {
@@ -94,7 +82,7 @@
   function loadParticipants() {
     var code = codeEl.value.trim();
     if (code === '') {
-      setStatus('Enter an event code first.');
+      setStatus('Enter your event code above first.');
       return;
     }
     button.disabled = true;
@@ -106,21 +94,15 @@
         setStatus('No participants yet.');
         return;
       }
-      showPicker(participants);
+      showPicker(participants, code);
     }).catch(function (err) {
       button.disabled = false;
       setStatus(err.userMessage || 'Could not load participants. Please try again.');
     });
   }
 
-  function onChangeCode(event) {
-    event.preventDefault();
-    resetPicker();
-    codeEl.focus();
-  }
-
   button.addEventListener('click', loadParticipants);
-  changeLink.addEventListener('click', onChangeCode);
+  codeEl.addEventListener('input', onCodeChanged);
 
   if (editingParticipant && existingSpouse !== '') {
     loadParticipants();

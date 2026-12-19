@@ -33,14 +33,21 @@ describe('spouse picker markup', () => {
     expect(html).toMatch(/<p[^>]*id="spouse-status"[^>]*aria-live="polite"/);
   });
 
-  it.each(views)('wraps the spouse choices in a fieldset with a legend in %s', (view, locals) => {
+  it.each(views)('wraps the choices in a fieldset with a legend in %s', (view, locals) => {
     const html = render(view, locals);
-    expect(html).toMatch(/<fieldset[^>]*id="spouse-selection"[^>]*>\s*<legend>Select spouse<\/legend>/);
+    expect(html).toMatch(/<fieldset[^>]*id="spouse-selection"[^>]*>\s*<legend>Who shouldn(&#39;|')t you be matched with\?<\/legend>/);
   });
 
-  it.each(views)('explains what the spouse restriction does in %s', (view, locals) => {
+  it.each(views)('explains the restriction without mentioning spouses in %s', (view, locals) => {
     const html = render(view, locals);
-    expect(html).toContain('We\'ll make sure you and your spouse aren\'t matched');
+    expect(html).toMatch(/Pick one person you shouldn(&#39;|')t be assigned to or from\./);
+    expect(html).toMatch(/Don(&#39;|')t match me with someone/);
+    expect(html).not.toMatch(/spouse restriction/i);
+  });
+
+  it.each(views)('shows the status message right after the button in %s', (view, locals) => {
+    const html = render(view, locals);
+    expect(html).toMatch(/id="lock-code-button"[^>]*>[^<]*<\/button><p[^>]*id="spouse-status"/);
   });
 
   it('passes the participant and spouse ids through data attributes', () => {
@@ -53,9 +60,9 @@ describe('spouse picker markup', () => {
     expect(html).not.toContain('<b>x</b>');
   });
 
-  it('offers a change-event-code link on the registration page', () => {
+  it('no longer offers a change-event-code link', () => {
     const html = render('registration', {});
-    expect(html).toMatch(/<a[^>]*id="change-code-link"/);
+    expect(html).not.toContain('change-code-link');
   });
 
   it('removes the legacy html include', () => {
@@ -129,6 +136,10 @@ class FakeElement {
     (this.listeners[type] = this.listeners[type] || []).push(fn);
   }
 
+  emit(type) {
+    (this.listeners[type] || []).forEach((fn) => fn({ currentTarget: this }));
+  }
+
   focus() {
     this.document.activeElement = this;
   }
@@ -178,8 +189,6 @@ function buildDom({ participantId, spouseId, code }) {
   codeEl.value = code === undefined ? 'abc 1' : code;
   const button = make('lock-code-button', 'button');
   const status = make('spouse-status', 'p');
-  const link = make('change-code-link', 'a');
-  link.hidden = true;
   const fieldset = make('spouse-selection', 'fieldset');
   fieldset.hidden = true;
   const options = make('spouse-options');
@@ -192,7 +201,7 @@ function buildDom({ participantId, spouseId, code }) {
     return ids[selector.replace('#', '')] || null;
   };
 
-  return { document, root, codeEl, button, status, link, fieldset, options };
+  return { document, root, codeEl, button, status, fieldset, options };
 }
 
 function flush() {
@@ -244,21 +253,49 @@ describe('spouse-picker.js behavior', () => {
     runScript(dom, fetchMock);
     dom.button.click();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(dom.status.textContent).toMatch(/enter an event code/i);
+    expect(dom.status.textContent).toMatch(/enter your event code/i);
   });
 
-  it('locks the code, hides the button and lists participants after a successful load', async () => {
+  it('lists participants with a No one option without locking the code', async () => {
     const dom = buildDom({});
     runScript(dom, jest.fn(() => okResponse(people)));
     dom.button.click();
     await flush();
-    expect(dom.codeEl.getAttribute('readonly')).not.toBeNull();
-    expect(dom.button.hidden).toBe(true);
-    expect(dom.link.hidden).toBe(false);
+    expect(dom.codeEl.getAttribute('readonly')).toBeNull();
     expect(dom.fieldset.hidden).toBe(false);
+    expect(dom.status.textContent).toBe('');
     const radios = dom.options.findAll((el) => el.type === 'radio');
     expect(radios.map((r) => r.value)).toEqual(['', 'a', 'b']);
     expect(radios[0].checked).toBe(true);
+  });
+
+  it('clears the picker and tells the user when the code changes after loading', async () => {
+    const dom = buildDom({});
+    runScript(dom, jest.fn(() => okResponse(people)));
+    dom.button.click();
+    await flush();
+    dom.codeEl.value = 'other';
+    dom.codeEl.emit('input');
+    expect(dom.fieldset.hidden).toBe(true);
+    expect(dom.options.children).toHaveLength(0);
+    expect(dom.status.textContent).toMatch(/event code changed/i);
+    expect(dom.button.hidden).toBe(false);
+  });
+
+  it('keeps the picker when the code is edited back to the loaded value', async () => {
+    const dom = buildDom({ code: 'abc' });
+    runScript(dom, jest.fn(() => okResponse(people)));
+    dom.button.click();
+    await flush();
+    dom.codeEl.emit('input');
+    expect(dom.fieldset.hidden).toBe(false);
+  });
+
+  it('ignores code edits when no participants are loaded', () => {
+    const dom = buildDom({});
+    runScript(dom, jest.fn());
+    dom.codeEl.emit('input');
+    expect(dom.status.textContent).toBe('');
   });
 
   it('shows an inline message and keeps the code editable when the event does not exist', async () => {
@@ -267,8 +304,6 @@ describe('spouse-picker.js behavior', () => {
     dom.button.click();
     await flush();
     expect(dom.status.textContent).toMatch(/event code does not exist/i);
-    expect(dom.codeEl.getAttribute('readonly')).toBeNull();
-    expect(dom.button.hidden).toBe(false);
     expect(dom.button.disabled).toBe(false);
   });
 
@@ -292,27 +327,11 @@ describe('spouse-picker.js behavior', () => {
     expect(dom.fieldset.hidden).toBe(true);
   });
 
-  it('unlocks the code and resets the picker via the change-code link', async () => {
-    const dom = buildDom({});
-    runScript(dom, jest.fn(() => okResponse(people)));
-    dom.button.click();
-    await flush();
-    const event = dom.link.click();
-    expect(event.preventDefaultCalled).toBe(true);
-    expect(dom.codeEl.getAttribute('readonly')).toBeNull();
-    expect(dom.button.hidden).toBe(false);
-    expect(dom.link.hidden).toBe(true);
-    expect(dom.fieldset.hidden).toBe(true);
-    expect(dom.options.children).toHaveLength(0);
-    expect(dom.document.activeElement).toBe(dom.codeEl);
-  });
-
   it('does not duplicate options when the list is loaded twice', async () => {
     const dom = buildDom({});
     runScript(dom, jest.fn(() => okResponse(people)));
     dom.button.click();
     await flush();
-    dom.link.click();
     dom.button.click();
     await flush();
     expect(dom.options.findAll((el) => el.type === 'radio')).toHaveLength(3);
@@ -329,11 +348,12 @@ describe('spouse-picker.js behavior', () => {
     expect(radios.find((r) => r.checked).value).toBe('b');
   });
 
-  it('keeps the event code unchanged and hides the change link when editing a participant', async () => {
+  it('keeps the event code editable-state untouched when editing a participant', async () => {
     const dom = buildDom({ participantId: 'a', spouseId: 'b', code: 'ABC' });
     runScript(dom, jest.fn(() => okResponse(people)));
     await flush();
-    expect(dom.link.hidden).toBe(true);
+    expect(dom.codeEl.getAttribute('readonly')).toBeNull();
+    expect(dom.fieldset.hidden).toBe(false);
   });
 
   it('offers no choices when the participant is the only one in the event', async () => {
@@ -351,6 +371,6 @@ describe('spouse-picker.js behavior', () => {
     dom.button.click();
     await flush();
     const labels = dom.options.findAll((el) => el.tagName === 'label');
-    expect(labels.map((l) => l.textContent)).toEqual(['N/A', 'Ann', 'Bob']);
+    expect(labels.map((l) => l.textContent)).toEqual(['No one', 'Ann', 'Bob']);
   });
 });

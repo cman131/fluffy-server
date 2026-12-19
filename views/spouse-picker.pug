@@ -1,10 +1,9 @@
 mixin spousePicker(participantId, spouseId)
   div.spouse-picker(data-participant-id=participantId, data-spouse-id=spouseId)
-    button#lock-code-button(type='button', aria-controls='spouse-selection', aria-describedby='spouse-help') Add a spouse restriction
-    a#change-code-link(href='#', hidden) Change event code
-    p.field-hint#spouse-help We'll make sure you and your spouse aren't matched.
+    button#lock-code-button(type='button', aria-controls='spouse-selection', aria-describedby='spouse-help') Don't match me with someone
     p.field-hint#spouse-status(role='status', aria-live='polite')
+    p.field-hint#spouse-help Pick one person you shouldn't be assigned to or from.
     fieldset#spouse-selection(hidden)
-      legend Select spouse
+      legend Who shouldn't you be matched with?
       div#spouse-options
   script(src='/javascripts/spouse-picker.js', defer)
