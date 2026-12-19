@@ -52,7 +52,7 @@ deploy, or the app will start without a database URL or SMTP settings.
 
 ## Deploying on Ubuntu with nginx
 Each site gets its own port, systemd unit and nginx `server_name`. Example for
-`fluffy.example.com` on port 3101:
+`{DOMAIN}` = `santa.conorwright.net` (served at both `{DOMAIN}` and `www.{DOMAIN}`) on port 3101:
 
 1. Install Node (>= 20) and nginx: `sudo apt install nginx`; install Node system-wide (e.g. from NodeSource) so `/usr/bin/node` exists.
 2. Create a service user and clone. Your personal account owns the checkout (so you can
@@ -73,14 +73,16 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    sudo cp deploy/fluffy-server.service /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now fluffy-server
    ```
-5. nginx: copy `deploy/nginx-fluffy.conf.example` to `/etc/nginx/sites-available/fluffy-server`, set
-   `server_name` and the `proxy_pass` port, then
+5. nginx: DNS must have A/AAAA records for both `{DOMAIN}` and `www.{DOMAIN}`. Generate the site
+   config from the template (replaces `{DOMAIN}`), set the `proxy_pass` port, then enable it:
    ```
+   sed 's/{DOMAIN}/santa.conorwright.net/g' deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
+   sudo nano /etc/nginx/sites-available/fluffy-server   # set the proxy_pass port
    sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
    sudo nginx -t && sudo systemctl reload nginx
    ```
-6. HTTPS: `sudo certbot --nginx -d fluffy.example.com`
-7. Smoke test: `curl -I https://fluffy.example.com/` should return `200`.
+6. HTTPS: `sudo certbot --nginx -d {DOMAIN} -d www.{DOMAIN}` (one certificate covering both names)
+7. Smoke test: `curl -I https://{DOMAIN}/` and `curl -I https://www.{DOMAIN}/` should both return `200`.
 
 Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server` as your personal user (it uses
 `sudo` only for `systemctl`).

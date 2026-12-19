@@ -1,11 +1,12 @@
-# Copy to /etc/nginx/sites-available/fluffy-server, edit server_name and the
-# port (must match PORT in the systemd unit), then:
+# Replace every {DOMAIN} with your domain (e.g. santa.conorwright.net), e.g.:
+#   sed "s/{DOMAIN}/santa.conorwright.net/g" deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
+# Also set the port (must match PORT in the systemd unit), then:
 #   sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
 #   sudo nginx -t && sudo systemctl reload nginx
-#   sudo certbot --nginx -d fluffy.example.com
+#   sudo certbot --nginx -d {DOMAIN} -d www.{DOMAIN}
 server {
     listen 80;
-    server_name fluffy.example.com;
+    server_name {DOMAIN} www.{DOMAIN};
 
     # Optional: let nginx serve static assets directly.
     location /stylesheets/ {
