@@ -1,12 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 
-function readStylesheet(name) {
-  return fs.readFileSync(path.join(__dirname, '..', 'public', 'stylesheets', name), 'utf8');
-}
+const { readStylesheet, readSharedStyles, SHARED_FILES } = require('./helpers-stylesheets');
 
 describe('stylesheets', () => {
-  const style = readStylesheet('style.css');
+  const style = readSharedStyles();
   const manage = readStylesheet('manage.css');
 
   it('does not fix the header height or float the nav', () => {
@@ -29,7 +27,7 @@ describe('stylesheets', () => {
   });
 
   it('lets the event title wrap', () => {
-    expect(readStylesheet('style.css')).not.toMatch(/\.nowrap/);
+    expect(style).not.toMatch(/\.nowrap/);
     const manageView = fs.readFileSync(path.join(__dirname, '..', 'views', 'manage.pug'), 'utf8');
     expect(manageView).not.toMatch(/nowrap/);
   });
@@ -39,7 +37,6 @@ describe('stylesheets', () => {
     const viewsDir = path.join(__dirname, '..', 'views');
     const allCss = () => fs.readdirSync(stylesDir).filter((f) => f.endsWith('.css'));
     const rootBlock = style.match(/:root\s*\{[^}]*\}/);
-    const styleWithoutRoot = rootBlock ? style.replace(rootBlock[0], '') : style;
 
     it('no longer ships a separate registration stylesheet', () => {
       expect(allCss()).not.toContain('registration.css');
@@ -54,7 +51,8 @@ describe('stylesheets', () => {
 
     it('declares each brand color only once, in the :root tokens', () => {
       allCss().forEach((file) => {
-        const css = file === 'style.css' ? styleWithoutRoot : readStylesheet(file);
+        const raw = readStylesheet(file);
+        const css = rootBlock ? raw.replace(rootBlock[0], '') : raw;
         expect(css).not.toMatch(/#1C2541|#F4F6FA|#B3265F|#1F6F63|#E8B931/i);
       });
     });
@@ -97,8 +95,8 @@ describe('stylesheets', () => {
       expect(style).toMatch(/prefers-reduced-motion:\s*reduce/);
     });
 
-    it('defines shared form styles exactly once, in style.css', () => {
-      expect(style).toMatch(/\.form-style-1\s*\{/);
+    it('defines shared form styles exactly once, in components.css', () => {
+      expect(readStylesheet('components.css')).toMatch(/\.form-style-1\s*\{/);
       expect(manage).not.toMatch(/\.form-style-1/);
       expect(style).toMatch(/\[disabled\]/);
       expect(style).toMatch(/textarea/);
@@ -126,9 +124,30 @@ describe('stylesheets', () => {
       });
     });
 
-    it('keeps the arrow used by the manage page', () => {
-      expect(style).toMatch(/\.arrow\s*\{/);
-      expect(style).toMatch(/\.down\s*\{/);
+    it('no longer ships the unused arrow rules', () => {
+      expect(style).not.toMatch(/\.arrow\b/);
+      expect(style).not.toMatch(/\.down\b/);
+    });
+
+    it('splits shared styles into tokens, base and components files', () => {
+      expect(allCss().sort()).toEqual(['base.css', 'components.css', 'manage.css', 'tokens.css']);
+      SHARED_FILES.filter((f) => f !== 'tokens.css').forEach((file) => {
+        expect(readStylesheet(file)).not.toMatch(/:root\s*\{/);
+      });
+      expect(readStylesheet('tokens.css')).toMatch(/^:root\s*\{/m);
+    });
+
+    it('does not define the generic .card class anywhere', () => {
+      allCss().forEach((file) => {
+        expect(readStylesheet(file)).not.toMatch(/\.card\b/);
+      });
+      expect(manage).toMatch(/\.manage \.panel\s*\{/);
+    });
+
+    it('has no hard-coded colors outside the tokens file', () => {
+      allCss().filter((f) => f !== 'tokens.css').forEach((file) => {
+        expect(readStylesheet(file)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      });
     });
 
     it('scopes every manage.css rule under .manage', () => {

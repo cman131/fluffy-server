@@ -11,7 +11,7 @@ block content
   div.center-block.manage
     h1 #{title}
 
-    section.card(aria-labelledby='event-details-heading')
+    section.panel(aria-labelledby='event-details-heading')
       h2#event-details-heading Event details
       p.detail-label Code
       p.code-row
@@ -27,7 +27,7 @@ block content
           input.subtext(type='submit', value='Register')
 
     if isStarted
-      section.card(aria-labelledby='active-actions-heading')
+      section.panel(aria-labelledby='active-actions-heading')
         h2#active-actions-heading Active Event Actions
         ul.action-list
           li
@@ -38,7 +38,7 @@ block content
             a.icon-link(href='/report-received?code=' + encodeURIComponent(code))
               span Report gift received
 
-    section.card(aria-labelledby='participants-heading')
+    section.panel(aria-labelledby='participants-heading')
       h2#participants-heading='Participants (' + people.length + ')'
       if people.length > 0
         ul.participant-list
@@ -64,7 +64,7 @@ block content
       else
         p.subtext No one has registered yet
 
-    section.card(aria-labelledby='organizer-heading')
+    section.panel(aria-labelledby='organizer-heading')
       h2#organizer-heading Organizer
       details
         summary Organizer actions

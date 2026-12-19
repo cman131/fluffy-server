@@ -80,7 +80,7 @@ describe('error page', () => {
 });
 
 describe('banner styles', () => {
-  const style = readProjectFile('public', 'stylesheets', 'style.css');
+  const style = require('./helpers-stylesheets').readSharedStyles();
 
   it('does not use the invalid inset shorthand or low-contrast light-green text', () => {
     expect(style).not.toMatch(/border:\s*inset/);

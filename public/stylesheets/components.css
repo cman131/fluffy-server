@@ -1,0 +1,270 @@
+/* Banners */
+.success {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  border-left-color: var(--color-success-border);
+}
+
+.failure {
+  background-color: var(--color-failure-bg);
+  color: var(--color-failure-text);
+  border-left-color: var(--color-failure-border);
+}
+
+.banner {
+  box-sizing: border-box;
+  max-width: 600px;
+  margin: 0 auto 20px;
+  padding: 10px 14px;
+  border-left: 4px solid;
+  font-weight: bold;
+}
+
+.banner-label {
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+/* Home page steps */
+.steps {
+  display: grid;
+  gap: var(--space-md);
+  max-width: 40em;
+  margin: 30px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  position: relative;
+  padding: var(--space-md) var(--space-md) var(--space-md) 64px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-slip);
+  background: var(--color-slip);
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: var(--space-md);
+  left: var(--space-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-slip);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.step h2 {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-lg);
+}
+
+.step p {
+  margin: 0;
+}
+
+/* Calls to action */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+a.action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-slip);
+  font-weight: bold;
+  text-decoration: none;
+}
+
+a.action.primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+a.action.primary:hover {
+  background: var(--color-primary-hover);
+}
+
+a.action.secondary {
+  border: 2px solid var(--color-ink);
+  color: var(--color-ink);
+}
+
+a.action.secondary:hover {
+  background: var(--color-slip);
+}
+
+/* Forms */
+.form-style-1 {
+  margin: var(--space-sm) auto;
+  max-width: 400px;
+  padding: var(--space-md) 12px var(--space-sm) var(--space-md);
+}
+
+.form-style-1 li {
+  padding: 0;
+  display: block;
+  list-style: none;
+  margin: var(--space-sm) 0 0 0;
+}
+
+.form-style-1 p {
+  margin-top: 0;
+  margin-bottom: var(--space-xs);
+}
+
+.form-style-1 label {
+  margin: 0 0 var(--space-xs) 0;
+  padding: 0;
+  display: block;
+  font-weight: bold;
+}
+
+.form-style-1 input[type=text],
+.form-style-1 input[type=date],
+.form-style-1 input[type=datetime],
+.form-style-1 input[type=number],
+.form-style-1 input[type=search],
+.form-style-1 input[type=time],
+.form-style-1 input[type=url],
+.form-style-1 input[type=email],
+.form-style-1 textarea,
+.form-style-1 select {
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  padding: 7px;
+  margin: 0;
+  font: inherit;
+  transition: all 0.30s ease-in-out;
+}
+
+.form-style-1 input[type=text]:focus,
+.form-style-1 input[type=date]:focus,
+.form-style-1 input[type=datetime]:focus,
+.form-style-1 input[type=number]:focus,
+.form-style-1 input[type=search]:focus,
+.form-style-1 input[type=time]:focus,
+.form-style-1 input[type=url]:focus,
+.form-style-1 input[type=email]:focus,
+.form-style-1 textarea:focus,
+.form-style-1 select:focus {
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 8px var(--color-focus);
+}
+
+.form-style-1 .field-divided {
+  width: 49%;
+}
+
+.form-style-1 .field-long {
+  width: 100%;
+}
+
+.form-style-1 .field-select {
+  width: 100%;
+}
+
+.form-style-1 .field-textarea {
+  height: 100px;
+}
+
+.form-style-1 .required {
+  color: var(--color-required);
+}
+
+.form-style-1 .static-value {
+  display: block;
+  font-weight: bold;
+}
+
+.form-style-1 .field-hint {
+  margin: 4px 0 0;
+  font-size: var(--font-size-small);
+  color: var(--color-muted);
+}
+
+.form-style-1 fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.form-style-1 legend {
+  display: block;
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: bold;
+}
+
+.form-style-1 input[readonly] {
+  background: var(--color-disabled-bg);
+  border: 1px solid var(--color-disabled-border);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+/* Buttons and button-like links share one control family */
+input[type=submit],
+input[type=button],
+button,
+a.btn-link {
+  cursor: pointer;
+  background: var(--color-primary);
+  padding: 8px 15px;
+  border: none;
+  color: var(--color-on-primary);
+  font: inherit;
+}
+
+input[type=submit]:hover,
+input[type=button]:hover,
+button:hover,
+a.btn-link:hover {
+  background: var(--color-primary-hover);
+  box-shadow: none;
+}
+
+input[type=submit][disabled],
+input[type=button][disabled],
+button[disabled],
+input[type=submit][disabled]:hover,
+input[type=button][disabled]:hover,
+button[disabled]:hover {
+  border: 1px dashed var(--color-disabled-border);
+  background-color: var(--color-disabled-bg);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+/* Motion: one moment at most (the event code settling in on /manage) */
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.event-code {
+  animation: settle-in 0.4s ease-out;
+}

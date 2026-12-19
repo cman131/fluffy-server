@@ -4,9 +4,7 @@ const path = require('path');
 const AA_TEXT = 4.5;
 const AA_NON_TEXT = 3;
 
-function readStylesheet(name) {
-  return fs.readFileSync(path.join(__dirname, '..', 'public', 'stylesheets', name), 'utf8');
-}
+const { readStylesheet, readSharedStyles } = require('./helpers-stylesheets');
 
 function channelLuminance(hex, offset) {
   const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
@@ -61,7 +59,7 @@ function resolve(value, map) {
 }
 
 describe('stylesheet accessibility', () => {
-  const style = readStylesheet('style.css');
+  const style = readSharedStyles();
   const manage = readStylesheet('manage.css');
   const map = tokens(style);
 
@@ -124,7 +122,7 @@ describe('stylesheet accessibility', () => {
     });
 
     it('meets AA for the shared button text on the primary background', () => {
-      const text = declared(ruleBody(style, 'a.btn-link'), 'color');
+      const text = resolve(declared(ruleBody(style, 'a.btn-link'), 'color'), map);
       const background = resolve(declared(ruleBody(style, 'a.btn-link'), 'background'), map);
       expect(contrast(text, background)).toBeGreaterThanOrEqual(AA_TEXT);
     });
@@ -134,7 +132,7 @@ describe('stylesheet accessibility', () => {
     });
 
     it('does not inherit the muted link color for a.btn-link text', () => {
-      expect(declared(ruleBody(style, 'a.btn-link'), 'color')).toBe('#ffffff');
+      expect(resolve(declared(ruleBody(style, 'a.btn-link'), 'color'), map)).toBe('#ffffff');
     });
   });
 
@@ -146,7 +144,7 @@ describe('stylesheet accessibility', () => {
 
     it('has no hard-coded hex colors in state pill rules', () => {
       pillTokens.forEach(({ body }) => {
-        expect(body.replace(/#ffffff/gi, '')).not.toMatch(/#[0-9a-fA-F]{3,6}/);
+        expect(body).not.toMatch(/#[0-9a-fA-F]{3,6}/);
       });
     });
 
