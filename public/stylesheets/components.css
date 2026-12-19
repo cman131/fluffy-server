@@ -112,14 +112,13 @@ a.action.secondary:hover {
 /* Forms */
 .form-style-1 {
   margin: var(--space-sm) auto;
-  max-width: 400px;
-  padding: var(--space-md) 12px var(--space-sm) var(--space-md);
+  max-width: 40rem;
+  padding: var(--space-md) var(--space-md) var(--space-sm);
 }
 
-.form-style-1 li {
+.form-style-1 .form-row {
   padding: 0;
   display: block;
-  list-style: none;
   margin: var(--space-sm) 0 0 0;
 }
 

@@ -1,27 +1,24 @@
 extends layout
+include form-fields
 
 block content
   if failure
     +banner('failure', 'Event could not be created: ' + message)
   h1.centered= title
   form(action='/createevent', method='post')
-    ul.form-style-1
-      li
+    div.form-style-1
+      div.form-row
         label(for='name') Name
           span.required(aria-hidden='true') *
         input.field-long(name='name', type='text', id='name', value=name, required=true, autocomplete='off')
-      li
-        label(for='code') Event Code
-          span.required(aria-hidden='true') *
-        p.field-hint(id='code-hint') Used by others to register for your event (#{codeMinLength}-#{codeMaxLength} letters, numbers or underscores)
-        input.field-long(name='code', type='text', id='code', value=code, required=true, minlength=codeMinLength, maxlength=codeMaxLength, pattern=codePattern, title=codeMinLength + '-' + codeMaxLength + ' letters, numbers or underscores', autocomplete='off', aria-describedby='code-hint')
-      li
+      +codeField(code, 'Used by others to register for your event (' + codeMinLength + '-' + codeMaxLength + ' letters, numbers or underscores)')
+      div.form-row
         label(for='passwd') Event Password
           span.required(aria-hidden='true') *
         p.field-hint(id='passwd-hint') Used by you to launch the event
         input.field-long(name='passwd', type='password', id='passwd', required=true, autocomplete='new-password', aria-describedby='passwd-hint')
-      li
+      div.form-row
         label(for='description') Description
         textarea.field-long.field-textarea(name='description', id='description', placeholder='A nice little description for your event :)') #{description}
-      li.button
+      div.form-row.button
         input(type='submit', value='Create')

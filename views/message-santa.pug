@@ -1,22 +1,20 @@
 extends layout
+include form-fields
 
 block content
   if failure
     +banner('failure', 'Message could not be sent: ' + message)
   h1.centered= title
   form(action='/message-santa', method='post')
-    ul.form-style-1
-      li
+    div.form-style-1
+      div.form-row
         label(for='email') Your email address
           span.required(aria-hidden='true') *
         input.field-long(name='email', type='email', id='email', value=email, required=true, autocomplete='email')
-      li
-        label(for='code') Event Code
-          span.required(aria-hidden='true') *
-        input.field-long(name='code', type='text', id='code', value=code, readonly=true, required=true)
-      li
+      +codeField(code)
+      div.form-row
         label(for='messagebody') Message body
           span.required(aria-hidden='true') *
         textarea.field-long.field-textarea(name='messagebody', id='messagebody', required=true, placeholder='The message you want to send') #{messagebody}
-      li.button
+      div.form-row.button
         input(type='submit', value='Send message')
