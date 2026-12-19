@@ -1,0 +1,10 @@
+mixin spousePicker(participantId, spouseId)
+  div.spouse-picker(data-participant-id=participantId, data-spouse-id=spouseId)
+    button#lock-code-button(type='button', aria-controls='spouse-selection', aria-describedby='spouse-help') Add a spouse restriction
+    a#change-code-link(href='#', hidden) Change event code
+    p.field-hint#spouse-help We'll make sure you and your spouse aren't matched.
+    p.field-hint#spouse-status(role='status', aria-live='polite')
+    fieldset#spouse-selection(hidden)
+      legend Select spouse
+      div#spouse-options
+  script(src='/javascripts/spouse-picker.js', defer)

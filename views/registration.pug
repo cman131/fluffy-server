@@ -1,4 +1,5 @@
 extends layout
+include spouse-picker
 
 block content
   if failure
@@ -15,7 +16,7 @@ block content
           span.required(aria-hidden='true') *
         input.field-long(name='code', type='text', id='code', value=code, required=true, autocomplete='off')
       li
-        include register-spouse.html
+        +spousePicker()
       li
         label(for='email') Email Address
           span.required(aria-hidden='true') *
