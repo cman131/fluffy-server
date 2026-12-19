@@ -65,6 +65,41 @@ describe('rendered views', () => {
       const res = await request(app).get('/');
       expect(res.text.match(/<h1>/g)).toHaveLength(1);
     });
+
+    it('presents the flow as an ordered list of steps', async () => {
+      const res = await request(app).get('/');
+      const main = res.text.slice(res.text.indexOf('id="main"'));
+      expect(main).toMatch(/<ol[^>]*class="steps"/);
+      const steps = main.match(/<li[^>]*class="step[^"]*"/g);
+      expect(steps).toHaveLength(4);
+      ['Create', 'Share', 'Launch', 'Ship'].forEach((word) => {
+        expect(main).toContain(word);
+      });
+    });
+
+    it('makes Create the primary action and Join and View secondary', async () => {
+      const res = await request(app).get('/');
+      expect(res.text).toMatch(/<a[^>]*class="[^"]*primary[^"]*"[^>]*href="\/create"|<a[^>]*href="\/create"[^>]*class="[^"]*primary/);
+      expect(res.text).toMatch(/<a[^>]*class="[^"]*secondary[^"]*"[^>]*href="\/registration"|<a[^>]*href="\/registration"[^>]*class="[^"]*secondary/);
+      expect(res.text).toMatch(/<a[^>]*class="[^"]*secondary[^"]*"[^>]*href="\/manage"|<a[^>]*href="\/manage"[^>]*class="[^"]*secondary/);
+    });
+
+    it('names the product as Secret Santa in the title and header', async () => {
+      const res = await request(app).get('/');
+      expect(res.text).not.toContain('Fluffy');
+      expect(res.text).toMatch(/<a[^>]*id="logo"[^>]*>[^<]*Secret Santa/);
+      expect(res.text).toMatch(/<title>[^<]*Secret Santa/);
+    });
+  });
+
+  describe('layout fonts', () => {
+    it('loads the display and body fonts from Google Fonts in the head', async () => {
+      const res = await request(app).get('/create');
+      const head = res.text.split('</head>')[0];
+      expect(head).toContain('fonts.googleapis.com');
+      expect(head).toContain('Bricolage+Grotesque');
+      expect(head).toContain('Atkinson+Hyperlegible');
+    });
   });
 
   describe('GET /create', () => {
