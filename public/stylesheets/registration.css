@@ -99,3 +99,12 @@ select{
 .form-style-1 .required{
   color:red;
 }
+.form-style-1 .static-value {
+  display: block;
+  font-weight: bold;
+}
+.form-style-1 .field-hint {
+  margin: 4px 0 0;
+  font-size: 0.85em;
+  color: #666666;
+}

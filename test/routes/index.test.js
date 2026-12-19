@@ -200,6 +200,68 @@ describe('routes/index', () => {
       const res = await request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID);
       expect(res.status).toBe(400);
     });
+
+    describe('rendered form', () => {
+      const STORED_EMAIL = 'stored@example.com';
+
+      async function renderForm(query = '') {
+        connectSucceeds({
+          events: { docs: [{ name: 'Party', code: 'ABC' }] },
+          participants: {
+            docs: [{
+              _id: PARTICIPANT_ID,
+              code: 'ABC',
+              name: 'Pat',
+              email: STORED_EMAIL,
+              address: '1 Main St',
+              spouse: 'spouse-1'
+            }]
+          }
+        });
+        return request(app).get('/update-registration?code=ABC&participant_id=' + PARTICIPANT_ID + query);
+      }
+
+      it('renders an enabled submit button labelled "Save changes"', async () => {
+        const res = await renderForm();
+        expect(res.status).toBe(200);
+        expect(res.text).toMatch(/<input[^>]*type="submit"[^>]*value="Save changes"/);
+        expect(res.text).not.toMatch(/<input[^>]*type="submit"[^>]*disabled/);
+      });
+
+      it('does not ship the custom enable/disable script', async () => {
+        const res = await renderForm();
+        expect(res.text).not.toContain('toggleButtonIfNeeded');
+        expect(res.text).not.toContain('checkFormValidity');
+      });
+
+      it('echoes back the email the user typed after a failed submit', async () => {
+        const res = await renderForm('&failure=true&message=Bad&email=typed%40example.com');
+        expect(res.text).toMatch(/<input[^>]*name="email"[^>]*value="typed@example.com"/);
+      });
+
+      it('does not expose the stored email address', async () => {
+        const res = await renderForm();
+        expect(res.text).not.toContain(STORED_EMAIL);
+      });
+
+      it('submits the participant id as a hidden field rather than a visible input', async () => {
+        const res = await renderForm();
+        expect(res.text).toMatch(/<input[^>]*type="hidden"[^>]*name="participant_id"[^>]*value="507f1f77bcf86cd799439011"/);
+        expect(res.text).not.toContain('>ID<');
+      });
+
+      it('passes the spouse id through a data attribute instead of a custom attribute', async () => {
+        const res = await renderForm();
+        expect(res.text).toContain('data-spouse-id="spouse-1"');
+        expect(res.text).not.toContain('spouseId=');
+      });
+
+      it('shows the event code as static text and still submits it', async () => {
+        const res = await renderForm();
+        expect(res.text).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+        expect(res.text).toMatch(/<[^>]*class="static-value"[^>]*>ABC</);
+      });
+    });
   });
 
   describe('GET /event-participants-list/:code', () => {
