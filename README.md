@@ -54,7 +54,10 @@ deploy, or the app will start without a database URL or SMTP settings.
 Each site gets its own port, systemd unit and nginx `server_name`. Example for
 `{DOMAIN}` = `santa.conorwright.net` (served at both `{DOMAIN}` and `www.{DOMAIN}`) on port 3101:
 
-1. Install Node (>= 20) and nginx: `sudo apt install nginx`; install Node system-wide (e.g. from NodeSource) so `/usr/bin/node` exists.
+1. Install Node (>= 20) and nginx. Install Node system-wide (e.g. from NodeSource) so `/usr/bin/node` exists.
+   ```
+   sudo apt install nginx
+   ```
 2. Create a service user and clone. Your personal account owns the checkout (so you can
    `git pull` / `npm ci` without root); the `fluffy` service user only gets read access:
    ```
@@ -66,23 +69,40 @@ Each site gets its own port, systemd unit and nginx `server_name`. Example for
    ```
    Run `npm` as your own user, not via `sudo`. The systemd unit still needs a system-wide
    `/usr/bin/node` (see step 1).
-3. Env file: `sudo cp .env.example /etc/fluffy-server.env`, fill it in (set `SITE_BASE_URL` to the public https URL), then
-   `sudo chown root:root /etc/fluffy-server.env && sudo chmod 600 /etc/fluffy-server.env`.
+3. Env file: copy the example, then fill it in (set `SITE_BASE_URL` to the public https URL):
+   ```
+   sudo cp .env.example /etc/fluffy-server.env
+   sudo nano /etc/fluffy-server.env
+   ```
+   Then lock it down:
+   ```
+   sudo chown root:root /etc/fluffy-server.env && sudo chmod 600 /etc/fluffy-server.env
+   ```
 4. systemd: edit `User=`, `WorkingDirectory=` and `PORT=` in `deploy/fluffy-server.service`, then
    ```
    sudo cp deploy/fluffy-server.service /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now fluffy-server
    ```
 5. nginx: DNS must have A/AAAA records for both `{DOMAIN}` and `www.{DOMAIN}`. Generate the site
-   config from the template (replaces `{DOMAIN}`), set the `proxy_pass` port, then enable it:
+   config from the template (replaces `{DOMAIN}`):
    ```
    sed 's/{DOMAIN}/santa.conorwright.net/g' deploy/nginx-fluffy.conf.example | sudo tee /etc/nginx/sites-available/fluffy-server
-   sudo nano /etc/nginx/sites-available/fluffy-server   # set the proxy_pass port
+   ```
+   Set the `proxy_pass` port (must match `PORT` in the systemd unit), then enable the site:
+   ```
+   sudo nano /etc/nginx/sites-available/fluffy-server
    sudo ln -s /etc/nginx/sites-available/fluffy-server /etc/nginx/sites-enabled/
    sudo nginx -t && sudo systemctl reload nginx
    ```
-6. HTTPS: `sudo certbot --nginx -d {DOMAIN} -d www.{DOMAIN}` (one certificate covering both names)
-7. Smoke test: `curl -I https://{DOMAIN}/` and `curl -I https://www.{DOMAIN}/` should both return `200`.
+6. HTTPS (one certificate covering both names):
+   ```
+   sudo certbot --nginx -d {DOMAIN} -d www.{DOMAIN}
+   ```
+7. Smoke test; both should return `200`:
+   ```
+   curl -I https://{DOMAIN}/
+   curl -I https://www.{DOMAIN}/
+   ```
 
 Later updates: run `deploy/deploy.sh` from `/srv/fluffy-server` as your personal user (it uses
 `sudo` only for `systemctl`).
