@@ -13,10 +13,13 @@
   --color-primary: #B3265F;
   --color-primary-hover: #8F1E4B;
   --color-focus: var(--color-berry);
+  --color-focus-ring: var(--color-berry);
   --color-border: #B8BFD0;
   --color-disabled-bg: #D9DDE8;
   --color-disabled-border: #8B93AB;
   --color-required: #B3261E;
+  --color-state-waiting-text: #8a2a00;
+  --color-state-waiting-bg: #fde8dc;
   --color-state-shipped: var(--color-tinsel);
   --color-state-received: var(--color-pine);
 
@@ -63,6 +66,13 @@ h1, h2, h3 {
 
 a {
     color: var(--color-text);
+}
+:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+header :focus-visible {
+  outline-color: var(--color-tinsel);
 }
 ul {
     list-style: none;
@@ -246,11 +256,6 @@ a.action.secondary:hover {
     background: var(--color-slip);
 }
 
-a.action:focus-visible {
-    outline: 3px solid var(--color-berry);
-    outline-offset: 2px;
-}
-
 h1 {
   overflow-wrap: break-word;
   font-size: var(--font-size-2xl);
@@ -300,7 +305,6 @@ h1 {
   margin: 0;
   font: inherit;
   transition: all 0.30s ease-in-out;
-  outline: none;
 }
 .form-style-1 input[type=text]:focus,
 .form-style-1 input[type=date]:focus,
@@ -312,8 +316,8 @@ h1 {
 .form-style-1 input[type=email]:focus,
 .form-style-1 textarea:focus,
 .form-style-1 select:focus {
+  border-color: var(--color-focus-ring);
   box-shadow: 0 0 8px var(--color-focus);
-  border: 1px solid var(--color-focus);
 }
 .form-style-1 .field-divided {
   width: 49%;
@@ -358,10 +362,11 @@ h1 {
   cursor: not-allowed;
 }
 
-/* Buttons (used inside and outside .form-style-1) */
+/* Buttons and button-like links share one control family */
 input[type=submit],
 input[type=button],
-button {
+button,
+a.btn-link {
   cursor: pointer;
   background: var(--color-primary);
   padding: 8px 15px;
@@ -371,7 +376,8 @@ button {
 }
 input[type=submit]:hover,
 input[type=button]:hover,
-button:hover {
+button:hover,
+a.btn-link:hover {
   background: var(--color-primary-hover);
   box-shadow: none;
 }
@@ -381,7 +387,7 @@ button[disabled],
 input[type=submit][disabled]:hover,
 input[type=button][disabled]:hover,
 button[disabled]:hover {
-  border: 1px solid var(--color-disabled-border);
+  border: 1px dashed var(--color-disabled-border);
   background-color: var(--color-disabled-bg);
   color: var(--color-muted);
   cursor: not-allowed;
