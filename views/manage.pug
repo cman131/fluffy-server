@@ -14,10 +14,10 @@ block content
       p.subtext #{description}
     if !isStarted
       h3 Register For Event
-      input.subtext(type='submit', value='Register', onclick='window.location.href="/registration?code=#{code}"')
+      input.subtext(type='submit', value='Register', onclick='window.location.href=' + JSON.stringify('/registration?code=' + encodeURIComponent(code)))
     if isStarted
       h3 Active Event Actions
-      a.btn-link.subtext.email-btn(href="./message-santa?code=#{code}", title="Message your santa")
+      a.btn-link.subtext.email-btn(href='./message-santa?code=' + encodeURIComponent(code), title="Message your santa")
         span.email-icon &#9993
         p Message your santa
     h3='Participants (' + participants.length + ')'
@@ -32,24 +32,24 @@ block content
             else if isStarted
               div.badge-icon.waiting-status(title='Awaiting shipping report')
             if !isStarted
-              a.email-btn(href="./update-registration?code=#{code}&participant_id=#{val._id}", title="Update participant")
+              a.email-btn(href='./update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), title="Update participant")
                 span.email-icon &#9998
             if isStarted
-              a.email-btn(href="./message-participant?code=#{code}&recipient=#{val.name}", title="Message participant")
+              a.email-btn(href='./message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), title="Message participant")
                 span.email-icon &#9993
-            p(title="#{val.giftReceived ? 'Received' : (val.giftShipped ? 'Shipped' : 'Awaiting shipping report')}") #{val.name}
+            p(title=(val.giftReceived ? 'Received' : (val.giftShipped ? 'Shipped' : 'Awaiting shipping report'))) #{val.name}
             if val.giftReceived
               div.badge.flex-right
                 p Gift received.
             else if val.giftShipped
               div.badge.flex-right
                 if val.estimatedDeliveryDate
-                  p.btn-link.delivery-toggle(onmouseenter='document.querySelector("#delivery-popup-#{index}").style.display = "block"', onmouseleave='document.querySelector("#delivery-popup-#{index}").style.display = "none"') Estimated delivery
+                  p.btn-link.delivery-toggle(onmouseenter='document.querySelector("#delivery-popup-' + index + '").style.display = "block"', onmouseleave='document.querySelector("#delivery-popup-' + index + '").style.display = "none"') Estimated delivery
                     i.arrow.down
-                  div.delivery-popup(id='delivery-popup-#{index}', style='display: none') #{val.estimatedDeliveryDate}
-                a.btn-link(href='./report-received?code=#{code}') Report gift received 
+                  div.delivery-popup(id='delivery-popup-' + index, style='display: none') #{val.estimatedDeliveryDate}
+                a.btn-link(href='./report-received?code=' + encodeURIComponent(code)) Report gift received 
             else if isStarted
-              a.flex-right.btn-link(href='./report-shipping?code=#{code}&recipient=#{val.name}') Report gift shipped
+              a.flex-right.btn-link(href='./report-shipping?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name)) Report gift shipped
     else
       p.subtext No one has registered yet
     h3 Launch Event
@@ -65,4 +65,4 @@ block content
           label(for='hardreset') Reset assignments?
           input(type='checkbox', name='hardreset', id='hardreset')
         li.button
-          input(type='submit', value='#{ !isStarted ? "Launch" : "Resend emails" }')
+          input(type='submit', value=(!isStarted ? 'Launch' : 'Resend emails'))
