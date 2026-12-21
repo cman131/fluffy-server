@@ -408,6 +408,168 @@ describe('GET /manage view', () => {
     });
   });
 
+  describe('message dialogs', () => {
+    const path = require('path');
+    const pug = require('pug');
+    const people = [
+      { _id: 'p1', name: 'Pat Doe' },
+      { _id: 'p2', name: 'Sam <b>Roe</b>' }
+    ];
+    const load = async (event) => {
+      mockDatabase({
+        event: event || { code: 'ABC', name: 'Office Party', santaAssignments: [{}] },
+        participants: people
+      });
+      return request(app).get('/manage').query({ code: 'abc' });
+    };
+    const render = (locals) => pug.renderFile(path.join(__dirname, '..', 'views', 'manage.pug'), Object.assign({
+      title: 'T', code: 'ABC', name: 'Old', isStarted: true, participants: people
+    }, locals));
+    const dialogHtml = (html, id) => {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    };
+
+    it('renders one shared dialog for each action however many participants there are', async () => {
+      const res = await load();
+      expect(res.text.match(/<dialog id="message-santa-dialog"/g)).toHaveLength(1);
+      expect(res.text.match(/<dialog id="message-participant-dialog"/g)).toHaveLength(1);
+      expect(res.text).toMatch(/<dialog[^>]*id="message-santa-dialog"[^>]*aria-labelledby="message-santa-heading"/);
+      expect(res.text).toMatch(/<dialog[^>]*id="message-participant-dialog"[^>]*aria-labelledby="message-participant-heading"/);
+    });
+
+    it('keeps the Message your Santa link as a plain link that opens its dialog', async () => {
+      const res = await load();
+      const link = res.text.match(/<a [^>]*href="\/message-santa\?code=ABC"[^>]*>/)[0];
+      expect(link).toContain('data-dialog-open="message-santa-dialog"');
+      expect(link).toContain('aria-label="Message your Santa"');
+    });
+
+    it('keeps each participant Message link as a plain link that carries the recipient', async () => {
+      const res = await load();
+      const link = res.text.match(/<a [^>]*href="\/message-participant\?code=ABC&amp;recipient=Pat%20Doe"[^>]*>/)[0];
+      expect(link).toContain('data-dialog-open="message-participant-dialog"');
+      expect(link).toContain('data-recipient="Pat Doe"');
+      expect(res.text).toContain('data-recipient="Sam &lt;b&gt;Roe&lt;/b&gt;"');
+      expect(res.text).not.toContain('<b>Roe</b>');
+    });
+
+    it('posts the Santa form to /message-santa with a hidden code, a required email and a required message', async () => {
+      const dialog = dialogHtml((await load()).text, 'message-santa-dialog');
+      expect(dialog).toMatch(/<form action="\/message-santa" method="post">/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+      expect(dialog).toMatch(/<input(?=[^>]*type="email")(?=[^>]*name="email")[^>]*\srequired/);
+      expect(dialog).toMatch(/<textarea[^>]*name="messagebody"[^>]*required/);
+      expect(dialog).toMatch(/<input[^>]*type="submit"[^>]*value="Send message"/);
+      expect(dialog).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+    });
+
+    it('posts the participant form to /message-participant with a hidden code and recipient', async () => {
+      const dialog = dialogHtml((await load()).text, 'message-participant-dialog');
+      expect(dialog).toMatch(/<form action="\/message-participant" method="post">/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="recipient"/);
+      expect(dialog).toContain('data-message-recipient');
+      expect(dialog).toMatch(/<textarea[^>]*name="messagebody"[^>]*required/);
+      expect(dialog).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+    });
+
+    it('uses ids that do not collide with each other or the other forms', async () => {
+      const res = await load();
+      const ids = res.text.match(/\sid="[^"]+"/g);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('loads the fill script before the generic dialog script', async () => {
+      const res = await load();
+      const fill = res.text.indexOf('/javascripts/message-dialog.js');
+      const generic = res.text.indexOf('/javascripts/edit-dialog.js');
+      expect(fill).toBeGreaterThan(-1);
+      expect(fill).toBeLessThan(generic);
+      expect(res.text).toMatch(/<script[^>]*src="\/javascripts\/message-dialog\.js"[^>]*defer/);
+    });
+
+    it('does not reopen on a normal load or show a stale banner', async () => {
+      const res = await load();
+      expect(res.text).not.toContain('data-reopen');
+      expect(res.text).not.toContain('role="alert"');
+    });
+
+    it('is not rendered, and its script not loaded, before the event has started', async () => {
+      const res = await load({ code: 'ABC', name: 'Office Party' });
+      expect(res.text).not.toContain('message-santa-dialog');
+      expect(res.text).not.toContain('message-participant-dialog');
+      expect(res.text).not.toContain('message-dialog.js');
+    });
+
+    describe('after a failed send', () => {
+      const santaFailed = () => render({
+        failure: 'Invalid email address.',
+        messageSantaForm: { email: 'typed@x.com', messagebody: 'Typed words' }
+      });
+      const participantFailed = () => render({
+        failure: 'Recipient unrecognized.',
+        messageParticipantForm: { recipient: 'Pat Doe', messagebody: 'Typed words' }
+      });
+
+      it('reopens the Santa dialog with the banner and what was typed', () => {
+        const dialog = dialogHtml(santaFailed(), 'message-santa-dialog');
+        expect(dialog).toContain('data-reopen="true"');
+        expect(dialog).toContain('role="alert"');
+        expect(dialog).toContain('Invalid email address.');
+        expect(dialog).toContain('value="typed@x.com"');
+        expect(dialog).toContain('Typed words');
+      });
+
+      it('reopens the participant dialog with the banner, recipient and what was typed', () => {
+        const dialog = dialogHtml(participantFailed(), 'message-participant-dialog');
+        expect(dialog).toContain('data-reopen="true"');
+        expect(dialog).toContain('Recipient unrecognized.');
+        expect(dialog).toMatch(/name="recipient" value="Pat Doe"/);
+        expect(dialog).toContain('Typed words');
+      });
+
+      it('reopens only the dialog that failed', () => {
+        const santa = santaFailed();
+        expect(dialogHtml(santa, 'message-participant-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(santa, 'message-participant-dialog')).not.toContain('Invalid email address.');
+        expect(dialogHtml(santa, 'edit-event-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(santa, 'edit-event-dialog')).not.toContain('Invalid email address.');
+        const participant = participantFailed();
+        expect(dialogHtml(participant, 'message-santa-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(participant, 'edit-event-dialog')).not.toContain('data-reopen');
+      });
+
+      it('does not reopen a message dialog for an event-details failure', () => {
+        const html = render({ failure: 'Incorrect event password.', editForm: { name: 'x', description: '' } });
+        expect(dialogHtml(html, 'message-santa-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(html, 'message-participant-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(html, 'edit-event-dialog')).toContain('data-reopen="true"');
+      });
+
+      it('renders the dialog for a failure on an event that has not started', () => {
+        const html = render({
+          isStarted: false,
+          failure: 'This event has not started yet.',
+          messageSantaForm: { email: 'a@b.com', messagebody: 'x' }
+        });
+        expect(dialogHtml(html, 'message-santa-dialog')).toContain('This event has not started yet.');
+        expect(html).toContain('/javascripts/message-dialog.js');
+      });
+
+      it('escapes typed values', () => {
+        const html = render({
+          failure: 'x',
+          messageSantaForm: { email: '"><b>x</b>', messagebody: '<i>a</i>' },
+          messageParticipantForm: { recipient: '"><u>r</u>', messagebody: '<s>m</s>' }
+        });
+        ['<b>x</b>', '<i>a</i>', '<u>r</u>', '<s>m</s>'].forEach((raw) => {
+          expect(html).not.toContain(raw);
+        });
+      });
+    });
+  });
+
   describe('view rendering', () => {
     const path = require('path');
     const pug = require('pug');

@@ -521,6 +521,180 @@ describe('routes/index', () => {
     });
   });
 
+  describe('POST /message-santa', () => {
+    const santas = [
+      { _id: 'a', name: 'Ann', email: 'ann@x.com' },
+      { _id: 'b', name: 'Bob', email: 'bob@x.com' },
+      { _id: 'c', name: 'Cat', email: 'cat@x.com' }
+    ];
+    const startedEvent = { code: 'ABC', name: 'Party', santaAssignments: santas };
+    const body = { email: 'bob@x.com', messagebody: 'Typed message', code: 'abc' };
+    const post = (payload) => request(app).post('/message-santa').type('form').send(payload);
+
+    function dialogOf(html, id) {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    }
+
+    it('emails the person buying for the sender and redirects to the manage page', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?successfuloperation=true&code=ABC');
+      expect(mockSendMails).toHaveBeenCalledTimes(1);
+      const message = mockSendMails.mock.calls[0][1][0];
+      expect(message.to.name).toBe('Ann');
+      expect(message.text).toContain('Typed message');
+      expect(message.subject).toContain('Bob');
+    });
+
+    it('re-renders the manage page with the Santa dialog open when a field is missing', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await post({ ...body, messagebody: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      const dialog = dialogOf(res.text, 'message-santa-dialog');
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('Missing required fields.');
+      expect(dialog).toContain('value="bob@x.com"');
+      expect(res.text).not.toMatch(/<dialog id="message-participant-dialog"[^>]*data-reopen/);
+      expect(res.text).not.toMatch(/<dialog id="edit-event-dialog"[^>]*data-reopen/);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('keeps the typed message and reports an invalid email with status 400', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      const dialog = dialogOf(res.text, 'message-santa-dialog');
+      expect(dialog).toContain('Invalid email address.');
+      expect(dialog).toContain('Typed message');
+    });
+
+    it('responds 400 for an invalid event code without connecting', async () => {
+      const res = await post({ ...body, code: '<x>' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('reports that the event has not started in the dialog with status 400', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'Party' }] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(dialogOf(res.text, 'message-santa-dialog')).toContain('This event has not started yet.');
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('reports an unrecognized email with status 401 and sends nothing', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.status).toBe(401);
+      expect(dialogOf(res.text, 'message-santa-dialog')).toContain('Email unrecognized.');
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('never puts the email or message in a redirect query string', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.headers.location || '').not.toContain('zed');
+      expect(res.headers.location || '').not.toContain('Typed');
+    });
+
+    it('does not log the request body', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      await post(body);
+      const logged = logSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('bob@x.com');
+    });
+
+    it('does not echo object-valued body fields back into the page', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: [] } });
+      const res = await request(app).post('/message-santa').send({ ...body, email: { $ne: '' } });
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('[object Object]');
+    });
+  });
+
+  describe('POST /message-participant', () => {
+    const people = [
+      { _id: 'a', name: 'Ann', email: 'ann@x.com', code: 'ABC' },
+      { _id: 'b', name: 'Bob', email: 'bob@x.com', code: 'ABC' }
+    ];
+    const startedEvent = { code: 'ABC', name: 'Party', santaAssignments: people };
+    const body = { recipient: 'bob', messagebody: 'Typed message', code: 'abc' };
+    const post = (payload) => request(app).post('/message-participant').type('form').send(payload);
+
+    function dialogOf(html, id) {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    }
+
+    it('emails the named participant and redirects to the manage page', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: people } });
+      const res = await post(body);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?successfuloperation=true&code=ABC');
+      expect(mockSendMails).toHaveBeenCalledTimes(1);
+      expect(mockSendMails.mock.calls[0][1][0].to.name).toBe('Bob');
+    });
+
+    it('re-renders the manage page with the participant dialog open when the message is missing', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: people } });
+      const res = await post({ ...body, recipient: 'Bob', messagebody: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      const dialog = dialogOf(res.text, 'message-participant-dialog');
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('Missing required fields.');
+      expect(dialog).toMatch(/name="recipient" value="Bob"/);
+      expect(res.text).not.toMatch(/<dialog id="message-santa-dialog"[^>]*data-reopen/);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 for an invalid event code without connecting', async () => {
+      const res = await post({ ...body, code: '<x>' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+    });
+
+    it('reports an unknown recipient in the dialog with status 404 and keeps the message', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: people } });
+      const res = await post({ ...body, recipient: 'Zed' });
+      expect(res.status).toBe(404);
+      const dialog = dialogOf(res.text, 'message-participant-dialog');
+      expect(dialog).toContain('Recipient unrecognized.');
+      expect(dialog).toContain('Typed message');
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('never puts the recipient or message in a redirect query string', async () => {
+      connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: people } });
+      const res = await post({ ...body, recipient: 'Zed' });
+      expect(res.headers.location || '').not.toContain('Zed');
+      expect(res.headers.location || '').not.toContain('Typed');
+    });
+
+    it('shows a failure for an event that has not started, where the dialog is otherwise absent', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'Party' }] }, participants: { docs: people } });
+      const res = await post({ ...body, recipient: 'Zed' });
+      expect(res.status).toBe(404);
+      expect(dialogOf(res.text, 'message-participant-dialog')).toContain('Recipient unrecognized.');
+    });
+  });
+
   describe('POST /report-shipping', () => {
     const santas = [
       { _id: 'a', name: 'Ann', email: 'ann@x.com' },

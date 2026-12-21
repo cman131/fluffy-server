@@ -18,6 +18,17 @@ const { findEventByCode, findEventWithPassword, updateEventDetails } = require('
 const { validateEventDetails } = require('../services/event-details');
 const { isEventStarted, EVENT_STARTED_MESSAGE } = require('../services/event-state');
 const { validateParticipantUpdate, participantFormValues } = require('../services/participant-update');
+const {
+  NOT_STARTED_MESSAGE,
+  UNRECOGNIZED_EMAIL_MESSAGE,
+  UNRECOGNIZED_RECIPIENT_MESSAGE,
+  validateSantaMessage,
+  validateParticipantMessage,
+  santaMessageFormValues,
+  participantMessageFormValues,
+  findSantaMessageParties,
+  findParticipantByName
+} = require('../services/message-request');
 
 const config = loadConfig();
 const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
@@ -128,118 +139,71 @@ router.get('/message-santa', function(req, res, next) {
   res.render('message-santa', result);
 });
 
+// Failures re-render the manage page with the message dialog reopened, so what
+// was typed is never put in a URL. Success redirects back to the manage page.
 router.post('/message-santa', async function(req, res) {
-  console.log(req.body);
-  // Ensure we have required params
-  if(!req.body.email || !req.body.messagebody || !req.body.code) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/message-santa?failure=true&message=Missing required fields.'+
-     '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!validateEmail(req.body.email.trim())) {
-    console.log('Not added. Invalid email address.');
-    res.redirect('/message-santa?failure=true&message=Invalid email address.'+
-     '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/message-santa?failure=true&message=Unrecognized event code.'+
-     '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-
-  var temp = {
-    messagebody: req.body.messagebody,
-    email: req.body.email.trim(),
-    code: req.body.code.toUpperCase()
-  };
-
+  const validation = validateSantaMessage(body);
+  // Prefill values for re-rendering the dialog; never includes the event code.
+  const messageSantaForm = santaMessageFormValues(body);
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    const events = await db.collection(EVENTS).find({code: temp.code}).toArray();
-    if(!events || events.length <= 0) {
-      res.redirect('/message-santa?failure=true&message=Unrecognized event code.'+
-        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-        '&email='+encodeURIComponent(req.body.email || '')+
-        '&code='+encodeURIComponent(req.body.code || ''));
+    const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, messageSantaForm: messageSantaForm }, status);
+    const event = await findEventByCode(db, code);
+    if (!event) {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
       return;
     }
-    const event = events[0];
-    if (!event.santaAssignments) {
-      res.redirect('/message-santa?failure=true&message=This event has not started yet.'+
-        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-        '&email='+encodeURIComponent(req.body.email || '')+
-        '&code='+encodeURIComponent(req.body.code || ''));
+    if (!validation.valid) {
+      await fail(validation.message, 400);
       return;
     }
-    const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
-    if (filteredParticipants.length <= 0) {
-      res.redirect('/message-santa?failure=true&message=Email unrecognized.'+
-        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-        '&email='+encodeURIComponent(req.body.email || '')+
-        '&code='+encodeURIComponent(req.body.code || ''));
+    if (!isEventStarted(event)) {
+      await fail(NOT_STARTED_MESSAGE, 400);
       return;
     }
-    const sendingParticipant = filteredParticipants[0];
-    let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) - 1;
-    recipientIndex = recipientIndex <= -1 ? event.santaAssignments.length - 1 : recipientIndex;
-    const receivingParticipant = event.santaAssignments[recipientIndex];
-
-    sendCustomEmail(config, temp.code, receivingParticipant, temp.messagebody, sendingParticipant.name);
-    res.redirect('/manage?successfuloperation=true&code='+temp.code);
+    const parties = findSantaMessageParties(event.santaAssignments, validation.details.email);
+    if (!parties) {
+      await fail(UNRECOGNIZED_EMAIL_MESSAGE, 401);
+      return;
+    }
+    sendCustomEmail(config, code, parties.receiver, validation.details.messagebody, parties.sender.name);
+    res.redirect('/manage?successfuloperation=true&code=' + code);
   });
 });
 
 router.post('/message-participant', async function(req, res) {
-  // Ensure we have required params
-  if(!req.body.recipient || !req.body.messagebody || !req.body.code) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/message-participant?failure=true&message=Missing required fields.'+
-     '&recipient='+encodeURIComponent(req.body.recipient || '')+
-     '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/message-participant?failure=true&message=Unrecognized event code.'+
-     '&recipient='+encodeURIComponent(req.body.recipient || '')+
-     '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-
-  var temp = {
-    recipient: req.body.recipient.trim(),
-    messagebody: req.body.messagebody,
-    code: req.body.code.toUpperCase()
-  };
-
+  const validation = validateParticipantMessage(body);
+  const messageParticipantForm = participantMessageFormValues(body);
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    const participants = await db.collection(PARTICIPANTS).find({code: temp.code}).toArray();
-    if(!participants || participants.length <= 0) {
-      res.redirect('/message-participant?failure=true&message=Unrecognized event code.'+
-      '&recipient='+encodeURIComponent(req.body.recipient || '')+
-      '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-      '&code='+encodeURIComponent(req.body.code || ''));
+    const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, messageParticipantForm: messageParticipantForm }, status);
+    const event = await findEventByCode(db, code);
+    if (!event) {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
       return;
     }
-    const filteredParticipants = participants.filter(participant => participant.name.trim().toUpperCase() === temp.recipient.trim().toUpperCase());
-    if (filteredParticipants.length <= 0) {
-      res.redirect('/message-participant?failure=true&message=Recipient unrecognized.'+
-        '&recipient='+encodeURIComponent(req.body.recipient || '')+
-        '&messagebody='+encodeURIComponent(req.body.messagebody || '')+
-        '&code='+encodeURIComponent(req.body.code || ''));
+    if (!validation.valid) {
+      await fail(validation.message, 400);
       return;
     }
-    sendCustomEmail(config, temp.code, filteredParticipants[0], temp.messagebody);
-    res.redirect('/manage?successfuloperation=true&code='+temp.code);
+    const participants = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+    const recipient = findParticipantByName(participants, validation.details.recipient);
+    if (!recipient) {
+      await fail(UNRECOGNIZED_RECIPIENT_MESSAGE, 404);
+      return;
+    }
+    sendCustomEmail(config, code, recipient, validation.details.messagebody);
+    res.redirect('/manage?successfuloperation=true&code=' + code);
   });
 });
 
@@ -403,7 +367,7 @@ router.get('/manage', async function(req, res, next) {
 
 // Renders the manage page for an event and returns true, or returns false
 // without responding when the event does not exist. `extras` adds view locals
-// (notice, failure, editForm) and `status` overrides the response code, e.g.
+// (notice, failure, editForm, message*Form) and `status` overrides the response code, e.g.
 // when re-rendering after a failed edit.
 async function renderManage(res, db, code, extras = {}, status = 200) {
   const events = await db.collection(EVENTS).find({code: code}).toArray();
