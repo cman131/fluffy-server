@@ -1,32 +1,24 @@
-const { isValidEmail } = require('./email-address');
+const { isValidEmail, readText, MISSING_FIELDS_MESSAGE, INVALID_EMAIL_MESSAGE } = require('./validation');
 const FORM_FIELDS = ['participant_id', 'name', 'email', 'address', 'interests', 'spouse'];
 
 function failure(message) {
   return { valid: false, message };
 }
 
-function isTextOrMissing(value) {
-  return value === undefined || value === null || typeof value === 'string';
-}
-
-function trimmedText(value) {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 // Validates a participant edit. Never throws; returns
 // { valid: true, details } (details are what to $set) or { valid: false, message }.
 function validateParticipantUpdate(input) {
   const source = input || {};
-  const allText = ['name', 'email', 'address', 'interests', 'spouse'].every((field) => isTextOrMissing(source[field]));
-  const name = trimmedText(source.name);
-  const email = trimmedText(source.email);
-  const address = trimmedText(source.address);
+  const allText = ['name', 'email', 'address', 'interests', 'spouse'].every((field) => readText(source[field]) !== null);
+  const name = readText(source.name);
+  const email = readText(source.email);
+  const address = readText(source.address);
 
   if (!allText || !name || !email || !address) {
-    return failure('Missing required fields.');
+    return failure(MISSING_FIELDS_MESSAGE);
   }
   if (!isValidEmail(email)) {
-    return failure('Invalid email address.');
+    return failure(INVALID_EMAIL_MESSAGE);
   }
   return {
     valid: true,

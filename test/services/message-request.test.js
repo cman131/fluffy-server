@@ -1,3 +1,4 @@
+const { MESSAGE_MAX_LENGTH, EMAIL_MAX_LENGTH, NAME_MAX_LENGTH } = require('../../services/validation');
 const {
   validateSantaMessage,
   validateParticipantMessage,
@@ -40,6 +41,22 @@ describe('validateSantaMessage', () => {
   it('does not throw without input', () => {
     expect(validateSantaMessage(undefined).valid).toBe(false);
   });
+
+  it('accepts a message exactly at the length limit', () => {
+    expect(validateSantaMessage({ ...input, messagebody: 'x'.repeat(MESSAGE_MAX_LENGTH) }).valid).toBe(true);
+  });
+
+  it('rejects a message over the length limit', () => {
+    expect(validateSantaMessage({ ...input, messagebody: 'x'.repeat(MESSAGE_MAX_LENGTH + 1) })).toEqual({
+      valid: false,
+      message: 'Message must be ' + MESSAGE_MAX_LENGTH + ' characters or fewer.'
+    });
+  });
+
+  it('rejects an email address over the length limit', () => {
+    const email = 'a'.repeat(EMAIL_MAX_LENGTH) + '@x.com';
+    expect(validateSantaMessage({ ...input, email }).valid).toBe(false);
+  });
 });
 
 describe('validateParticipantMessage', () => {
@@ -61,6 +78,17 @@ describe('validateParticipantMessage', () => {
 
   it('rejects non-string values', () => {
     expect(validateParticipantMessage({ ...input, recipient: ['a'] }).valid).toBe(false);
+  });
+
+  it('rejects a message over the length limit', () => {
+    expect(validateParticipantMessage({ ...input, messagebody: 'x'.repeat(MESSAGE_MAX_LENGTH + 1) })).toEqual({
+      valid: false,
+      message: 'Message must be ' + MESSAGE_MAX_LENGTH + ' characters or fewer.'
+    });
+  });
+
+  it('rejects a recipient name over the length limit', () => {
+    expect(validateParticipantMessage({ ...input, recipient: 'x'.repeat(NAME_MAX_LENGTH + 1) }).valid).toBe(false);
   });
 });
 
