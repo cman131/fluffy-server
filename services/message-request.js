@@ -6,6 +6,7 @@ const {
   NAME_MAX_LENGTH,
   isValidEmail,
   validateFields,
+  echoFormValues,
   sameText
 } = require('./validation');
 
@@ -25,17 +26,6 @@ const PARTICIPANT_SPECS = {
   messagebody: { label: 'Message', required: true, maxLength: MESSAGE_MAX_LENGTH }
 };
 
-// The submitted fields as strings, for prefilling a dialog after a failed send.
-// Only the form's own fields are copied; the event code is never included.
-function formValues(input, fields) {
-  const source = input || {};
-  const values = {};
-  fields.forEach((field) => {
-    values[field] = typeof source[field] === 'string' ? source[field] : '';
-  });
-  return values;
-}
-
 // Validates a message to your own Santa. Never throws; returns
 // { valid: true, details: { email, messagebody } } or { valid: false, message }.
 function validateSantaMessage(input) {
@@ -51,12 +41,14 @@ function validateParticipantMessage(input) {
   return validateFields(input, PARTICIPANT_SPECS);
 }
 
+// Prefill values for the message dialogs after a failed send. The event code is
+// never included.
 function santaMessageFormValues(input) {
-  return formValues(input, SANTA_FIELDS);
+  return echoFormValues(input, SANTA_FIELDS);
 }
 
 function participantMessageFormValues(input) {
-  return formValues(input, PARTICIPANT_FIELDS);
+  return echoFormValues(input, PARTICIPANT_FIELDS);
 }
 
 // Finds the participant with this email in the event's assignments and the

@@ -1,4 +1,10 @@
-const { isValidEmail, readText, MISSING_FIELDS_MESSAGE, INVALID_EMAIL_MESSAGE } = require('./validation');
+const {
+  isValidEmail,
+  readText,
+  echoFormValues,
+  MISSING_FIELDS_MESSAGE,
+  INVALID_EMAIL_MESSAGE
+} = require('./validation');
 const FORM_FIELDS = ['participant_id', 'name', 'email', 'address', 'interests', 'spouse'];
 
 function failure(message) {
@@ -35,12 +41,7 @@ function validateParticipantUpdate(input) {
 // The values to prefill the edit dialog with after a failed save. Only the
 // form's own fields are copied, and always as strings.
 function participantFormValues(input) {
-  const source = input || {};
-  const values = {};
-  FORM_FIELDS.forEach((field) => {
-    values[field] = typeof source[field] === 'string' ? source[field] : '';
-  });
-  return values;
+  return echoFormValues(input, FORM_FIELDS);
 }
 
 module.exports = {

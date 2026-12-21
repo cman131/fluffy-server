@@ -2,7 +2,7 @@ const { isValidEventCode } = require('./event-code');
 
 const MISSING_FIELDS_MESSAGE = 'Missing required fields.';
 const INVALID_EMAIL_MESSAGE = 'Invalid email address.';
-const INVALID_EVENT_CODE_MESSAGE = 'Unrecognized event code.';
+const UNRECOGNIZED_EVENT_CODE_MESSAGE = 'Unrecognized event code.';
 
 // Upper bounds for free-text form fields, shared so every form agrees.
 const NAME_MAX_LENGTH = 100;
@@ -37,26 +37,45 @@ function tooLongMessage(label, maxLength) {
   return label + ' must be ' + maxLength + ' characters or fewer.';
 }
 
-// Reads every field named in `specs` ({ field: { label, required, maxLength } }).
-// Returns { valid: true, details } with trimmed strings, or { valid: false, message }.
-// Missing, empty and non-string values are all reported as missing before any
-// length is checked, so the message is the same however the form was malformed.
+// Reads every field named in `specs` ({ field: { label, required, maxLength,
+// keepWhitespace } }). Returns { valid: true, details } with trimmed strings
+// (a keepWhitespace field, such as a password, is returned exactly as typed), or
+// { valid: false, message }. Missing, empty and non-string values are all
+// reported as missing before any length is checked, so the message is the same
+// however the form was malformed. Required and length checks use the trimmed text.
 function validateFields(input, specs) {
   const source = input || {};
   const fields = Object.keys(specs);
-  const details = {};
+  const texts = {};
   for (const field of fields) {
     const text = readText(source[field]);
     if (text === null || (specs[field].required && !text)) {
       return failure(MISSING_FIELDS_MESSAGE);
     }
-    details[field] = text;
+    texts[field] = text;
   }
-  const tooLong = fields.find((field) => details[field].length > specs[field].maxLength);
+  const tooLong = fields.find((field) => texts[field].length > specs[field].maxLength);
   if (tooLong) {
     return failure(tooLongMessage(specs[tooLong].label, specs[tooLong].maxLength));
   }
+  const details = {};
+  fields.forEach((field) => {
+    details[field] = specs[field].keepWhitespace && texts[field] ? source[field] : texts[field];
+  });
   return { valid: true, details };
+}
+
+// The submitted values of the named fields, as typed, for prefilling a form after
+// a failed submit. Only the listed fields are copied (so a password or an event
+// code is never echoed unless it is named), and anything that is not a string
+// becomes an empty string so it cannot be rendered as an object.
+function echoFormValues(input, fields) {
+  const source = input || {};
+  const values = {};
+  fields.forEach((field) => {
+    values[field] = typeof source[field] === 'string' ? source[field] : '';
+  });
+  return values;
 }
 
 // Returns the upper-cased event code, or null when the value is not a valid code.
@@ -88,10 +107,11 @@ module.exports = {
   EMAIL_PATTERN,
   MISSING_FIELDS_MESSAGE,
   INVALID_EMAIL_MESSAGE,
-  INVALID_EVENT_CODE_MESSAGE,
+  UNRECOGNIZED_EVENT_CODE_MESSAGE,
   isValidEmail,
   readText,
   validateFields,
+  echoFormValues,
   normalizeEventCode,
   sameText
 };

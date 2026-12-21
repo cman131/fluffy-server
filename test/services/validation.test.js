@@ -2,10 +2,11 @@ const {
   EMAIL_PATTERN,
   MISSING_FIELDS_MESSAGE,
   INVALID_EMAIL_MESSAGE,
-  INVALID_EVENT_CODE_MESSAGE,
+  UNRECOGNIZED_EVENT_CODE_MESSAGE,
   isValidEmail,
   readText,
   validateFields,
+  echoFormValues,
   normalizeEventCode,
   sameText
 } = require('../../services/validation');
@@ -95,6 +96,39 @@ describe('validation', () => {
     it('treats a missing body as empty input', () => {
       expect(validateFields(undefined, specs).valid).toBe(false);
     });
+
+    describe('with keepWhitespace', () => {
+      const secretSpecs = { passwd: { label: 'Password', required: true, maxLength: 8, keepWhitespace: true } };
+
+      it('returns the value exactly as typed', () => {
+        expect(validateFields({ passwd: ' pw ' }, secretSpecs).details).toEqual({ passwd: ' pw ' });
+      });
+
+      it('still reports a whitespace-only value as missing', () => {
+        expect(validateFields({ passwd: '   ' }, secretSpecs).message).toBe(MISSING_FIELDS_MESSAGE);
+      });
+
+      it('measures the limit on the trimmed value', () => {
+        expect(validateFields({ passwd: '  12345678  ' }, secretSpecs).valid).toBe(true);
+        expect(validateFields({ passwd: '123456789' }, secretSpecs).valid).toBe(false);
+      });
+    });
+  });
+
+  describe('echoFormValues', () => {
+    it('copies only the named fields, as typed', () => {
+      expect(echoFormValues({ name: ' Ann ', passwd: 'secret', code: 'abc' }, ['name', 'code']))
+        .toEqual({ name: ' Ann ', code: 'abc' });
+    });
+
+    it('replaces absent and non-string values with empty strings', () => {
+      expect(echoFormValues({ name: ['a', 'b'], code: { $ne: '' } }, ['name', 'code', 'extra']))
+        .toEqual({ name: '', code: '', extra: '' });
+    });
+
+    it('treats a missing body as empty input', () => {
+      expect(echoFormValues(undefined, ['name'])).toEqual({ name: '' });
+    });
   });
 
   describe('normalizeEventCode', () => {
@@ -129,6 +163,6 @@ describe('validation', () => {
   it('shares one wording for the common failures', () => {
     expect(MISSING_FIELDS_MESSAGE).toBe('Missing required fields.');
     expect(INVALID_EMAIL_MESSAGE).toBe('Invalid email address.');
-    expect(INVALID_EVENT_CODE_MESSAGE).toBe('Unrecognized event code.');
+    expect(UNRECOGNIZED_EVENT_CODE_MESSAGE).toBe('Unrecognized event code.');
   });
 });
