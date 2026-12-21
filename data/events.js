@@ -1,5 +1,11 @@
 const { EVENTS } = require('./database');
 
+// Returns the event with this code, or null.
+async function findEventByCode(db, code) {
+  const events = await db.collection(EVENTS).find({ code: code }).toArray();
+  return events && events.length > 0 ? events[0] : null;
+}
+
 // The single password check for organizer actions. The password is coerced to
 // a string so request objects can never be used as Mongo query operators.
 function passwordFilter(code, passwd) {
@@ -28,6 +34,7 @@ async function updateEventDetails(db, code, passwd, details) {
 }
 
 module.exports = {
+  findEventByCode,
   findEventWithPassword,
   updateEventDetails
 };

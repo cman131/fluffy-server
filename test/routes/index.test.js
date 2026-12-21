@@ -444,7 +444,7 @@ describe('routes/index', () => {
 
     it('queries with an ObjectId for a valid id', async () => {
       const { calls } = connectSucceeds({
-        events: { count: 1 },
+        events: { docs: [{ code: 'ABC' }] },
         participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
       });
       await request(app).post('/update-registration').type('form').send({ ...body, participant_id: PARTICIPANT_ID });
@@ -482,6 +482,127 @@ describe('routes/index', () => {
       expect(decodeURIComponent(res.headers.location)).toContain('You are not Ann');
       expect(calls.updateOne).toHaveLength(0);
       expect(client.close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('registration once the event has started', () => {
+    const STARTED_EVENT = { name: 'Party', code: 'ABC', santaAssignments: [{ name: 'Ann', email: 'ann@x.com' }] };
+    const OPEN_EVENT = { name: 'Party', code: 'ABC' };
+    const STARTED_MESSAGE = 'Event has already begun.';
+    const registerBody = { email: 'a@b.com', name: 'A', address: '1 St', code: 'abc' };
+    const updateBody = { ...registerBody, participant_id: PARTICIPANT_ID };
+
+    describe('GET /registration', () => {
+      it('responds 400 with the started message for a started event', async () => {
+        connectSucceeds({ events: { docs: [STARTED_EVENT] } });
+        const res = await request(app).get('/registration?code=abc');
+        expect(res.status).toBe(400);
+        expect(res.text).toContain(STARTED_MESSAGE);
+      });
+
+      it('responds 400 when a failed register redirect lands on a started event', async () => {
+        connectSucceeds({ events: { docs: [STARTED_EVENT] } });
+        const res = await request(app).get('/registration?failure=true&message=Already%20registered.&code=ABC');
+        expect(res.status).toBe(400);
+        expect(res.text).toContain(STARTED_MESSAGE);
+      });
+
+      it('renders the form for an open event', async () => {
+        const { calls } = connectSucceeds({ events: { docs: [OPEN_EVENT] } });
+        const res = await request(app).get('/registration?code=abc');
+        expect(res.status).toBe(200);
+        expect(res.text).toContain('action="/register"');
+        expect(calls.find[0].query).toEqual({ code: 'ABC' });
+      });
+
+      it('renders the form for an unknown event', async () => {
+        connectSucceeds({ events: { docs: [] } });
+        const res = await request(app).get('/registration?code=ZZZ');
+        expect(res.status).toBe(200);
+        expect(res.text).toContain('action="/register"');
+      });
+
+      it.each(['/registration', '/registration?code=%3Cscript%3E'])(
+        'renders the form without connecting when %s has no valid code',
+        async (path) => {
+          const res = await request(app).get(path);
+          expect(res.status).toBe(200);
+          expect(MongoClient.connect).not.toHaveBeenCalled();
+        }
+      );
+
+      it('responds 500 when the event lookup fails', async () => {
+        connectSucceeds({ events: { findError: new Error('boom') } });
+        const res = await request(app).get('/registration?code=ABC');
+        expect(res.status).toBe(500);
+      });
+    });
+
+    describe('POST /register', () => {
+      it('rejects a started event without inserting', async () => {
+        const { calls } = connectSucceeds({ events: { docs: [STARTED_EVENT] }, participants: { docs: [] } });
+        const res = await request(app).post('/register').type('form').send(registerBody);
+        expect(res.status).toBe(302);
+        expect(decodeURIComponent(res.headers.location)).toContain('/registration?failure=true&message=' + STARTED_MESSAGE);
+        expect(calls.insertOne).toHaveLength(0);
+      });
+
+      it('keeps the form fields but nothing secret in the redirect', async () => {
+        connectSucceeds({ events: { docs: [{ ...STARTED_EVENT, passwd: 'hunter2' }] }, participants: { docs: [] } });
+        const res = await request(app).post('/register').type('form').send(registerBody);
+        expect(res.headers.location).not.toContain('hunter2');
+        expect(res.headers.location).not.toContain('passwd');
+      });
+
+      it('closes the client when it rejects a started event', async () => {
+        const { client } = connectSucceeds({ events: { docs: [STARTED_EVENT] } });
+        await request(app).post('/register').type('form').send(registerBody);
+        expect(client.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('registers into an open event', async () => {
+        const { calls } = connectSucceeds({ events: { docs: [OPEN_EVENT] }, participants: { docs: [] } });
+        const res = await request(app).post('/register').type('form').send(registerBody);
+        expect(res.headers.location).toBe('/manage?isaddition=true&code=ABC');
+        expect(calls.insertOne).toHaveLength(1);
+      });
+
+      it('still reports an unknown event as unrecognized', async () => {
+        const { calls } = connectSucceeds({ events: { docs: [] } });
+        const res = await request(app).post('/register').type('form').send(registerBody);
+        expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
+        expect(calls.insertOne).toHaveLength(0);
+      });
+    });
+
+    describe('POST /update-registration', () => {
+      it('rejects a started event without updating', async () => {
+        const { calls } = connectSucceeds({
+          events: { docs: [STARTED_EVENT] },
+          participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
+        });
+        const res = await request(app).post('/update-registration').type('form').send(updateBody);
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({ status: 400, message: STARTED_MESSAGE });
+        expect(calls.updateOne).toHaveLength(0);
+      });
+
+      it('updates a participant of an open event', async () => {
+        const { calls } = connectSucceeds({
+          events: { docs: [OPEN_EVENT] },
+          participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
+        });
+        const res = await request(app).post('/update-registration').type('form').send(updateBody);
+        expect(res.headers.location).toBe('/manage?isupdated=true&code=ABC');
+        expect(calls.updateOne).toHaveLength(1);
+      });
+
+      it('still reports an unknown event as unrecognized', async () => {
+        const { calls } = connectSucceeds({ events: { docs: [] } });
+        const res = await request(app).post('/update-registration').type('form').send(updateBody);
+        expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
+        expect(calls.updateOne).toHaveLength(0);
+      });
     });
   });
 
@@ -537,7 +658,7 @@ describe('routes/index', () => {
     });
 
     it('POST /register inserts with insertOne', async () => {
-      const { calls } = connectSucceeds({ events: { count: 1 }, participants: { docs: [] } });
+      const { calls } = connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: [] } });
       const res = await request(app)
         .post('/register')
         .type('form')
@@ -549,7 +670,7 @@ describe('routes/index', () => {
 
     it('POST /update-registration updates with updateOne', async () => {
       const { calls } = connectSucceeds({
-        events: { count: 1 },
+        events: { docs: [{ code: 'ABC' }] },
         participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com' }] }
       });
       const res = await request(app)

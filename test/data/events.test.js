@@ -1,4 +1,4 @@
-const { findEventWithPassword, updateEventDetails } = require('../../data/events');
+const { findEventByCode, findEventWithPassword, updateEventDetails } = require('../../data/events');
 
 function fakeDb({ matchedCount = 1, eventCount = 1, docs = [] } = {}) {
   const calls = { find: [], updateOne: [], countDocuments: [] };
@@ -18,6 +18,20 @@ function fakeDb({ matchedCount = 1, eventCount = 1, docs = [] } = {}) {
   };
   return { db: { collection: jest.fn(() => collection) }, calls };
 }
+
+describe('findEventByCode', () => {
+  it('queries by code alone and returns the event', async () => {
+    const { db, calls } = fakeDb({ docs: [{ code: 'ABC', santaAssignments: [] }] });
+    const event = await findEventByCode(db, 'ABC');
+    expect(event).toEqual({ code: 'ABC', santaAssignments: [] });
+    expect(calls.find).toEqual([{ code: 'ABC' }]);
+  });
+
+  it('returns null when no event has that code', async () => {
+    const { db } = fakeDb({ docs: [] });
+    expect(await findEventByCode(db, 'ABC')).toBeNull();
+  });
+});
 
 describe('findEventWithPassword', () => {
   it('queries by code and string-coerced password and returns the event', async () => {

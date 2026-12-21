@@ -1,5 +1,26 @@
 const request = require('supertest');
+
+jest.mock('mongodb', () => {
+  const actual = jest.requireActual('mongodb');
+  return {
+    ...actual,
+    MongoClient: { connect: jest.fn() }
+  };
+});
+
+const { MongoClient } = require('mongodb');
 const app = require('../app');
+
+function connectWithEvents(events) {
+  MongoClient.connect.mockResolvedValue({
+    db: () => ({
+      collection: () => ({
+        find: () => ({ toArray: () => Promise.resolve(events) })
+      })
+    }),
+    close: jest.fn().mockResolvedValue(undefined)
+  });
+}
 
 describe('rendered views', () => {
   describe('layout responsiveness', () => {
@@ -129,6 +150,7 @@ describe('rendered views', () => {
 
   describe('GET /registration', () => {
     it('renders the registration form', async () => {
+      connectWithEvents([{ code: 'ABC', name: 'Party' }]);
       const res = await request(app).get('/registration').query({ code: 'ABC' });
       expect(res.status).toBe(200);
       expect(res.text).toContain('Secret Santa - Register');
