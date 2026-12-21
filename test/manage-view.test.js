@@ -277,6 +277,137 @@ describe('GET /manage view', () => {
     });
   });
 
+  describe('edit participant dialog', () => {
+    const people = [
+      { _id: 'p1', name: 'Pat Doe', spouse: 'p2', address: '1 Main St', interests: 'knitting' },
+      { _id: 'p2', name: 'Sam <b>Roe</b>', address: '2 Side St' }
+    ];
+    const load = async () => {
+      mockDatabase({ event: { code: 'ABC', name: 'Office Party' }, participants: people });
+      return request(app).get('/manage').query({ code: 'abc' });
+    };
+    const dialogHtml = (html) => {
+      const start = html.indexOf('<dialog id="edit-participant-dialog"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    };
+
+    it('renders one shared dialog however many participants there are', async () => {
+      const res = await load();
+      expect(res.text.match(/<dialog id="edit-participant-dialog"/g)).toHaveLength(1);
+      expect(res.text).toMatch(/<dialog[^>]*id="edit-participant-dialog"[^>]*aria-labelledby="edit-participant-heading"/);
+      expect(res.text).toMatch(/<h2[^>]*id="edit-participant-heading"/);
+    });
+
+    it('keeps each Update link as a plain link and gives it the data to fill the dialog', async () => {
+      const res = await load();
+      expect(res.text).toMatch(/<a [^>]*href="\/update-registration\?code=ABC&amp;participant_id=p1"[^>]*data-dialog-open="edit-participant-dialog"/);
+      const link = res.text.match(/<a [^>]*participant_id=p1"[^>]*>/)[0];
+      expect(link).toContain('data-participant-id="p1"');
+      expect(link).toContain('data-participant-name="Pat Doe"');
+      expect(link).toContain('data-participant-spouse="p2"');
+      expect(link).toContain('data-participant-address="1 Main St"');
+      expect(link).toContain('data-participant-interests="knitting"');
+    });
+
+    it('escapes participant text in the data attributes', async () => {
+      const res = await load();
+      expect(res.text).not.toContain('<b>Roe</b>');
+      expect(res.text).toContain('data-participant-name="Sam &lt;b&gt;Roe&lt;/b&gt;"');
+    });
+
+    it('posts to /update-registration with the code, participant id and a required email', async () => {
+      const dialog = dialogHtml((await load()).text);
+      expect(dialog).toMatch(/<form action="\/update-registration" method="post">/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="participant_id"/);
+      expect(dialog).toMatch(/<input(?=[^>]*type="email")(?=[^>]*name="email")[^>]*\srequired/);
+      expect(dialog).toMatch(/<textarea[^>]*name="address"[^>]*required/);
+      expect(dialog).toMatch(/<textarea[^>]*name="interests"/);
+      expect(dialog).toMatch(/<input[^>]*type="submit"[^>]*value="Save changes"/);
+      expect(dialog).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+    });
+
+    it('contains a spouse picker whose ids do not collide with other fields', async () => {
+      const res = await load();
+      expect(dialogHtml(res.text)).toContain('class="spouse-picker"');
+      const ids = res.text.match(/\sid="[^"]+"/g);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(res.text).toMatch(/<script[^>]*src="\/javascripts\/spouse-picker\.js"/);
+    });
+
+    it('loads the fill script before the generic dialog script', async () => {
+      const res = await load();
+      const fill = res.text.indexOf('/javascripts/edit-participant-dialog.js');
+      const generic = res.text.indexOf('/javascripts/edit-dialog.js');
+      expect(fill).toBeGreaterThan(-1);
+      expect(fill).toBeLessThan(generic);
+      expect(res.text).toMatch(/<script[^>]*src="\/javascripts\/edit-participant-dialog\.js"[^>]*defer/);
+    });
+
+    it('does not reopen on a normal load or show a stale banner', async () => {
+      const dialog = dialogHtml((await load()).text);
+      expect(dialog).not.toContain('data-reopen');
+      expect(dialog).not.toContain('role="alert"');
+    });
+
+    it('is not rendered, and its script not loaded, once the event has started', async () => {
+      mockDatabase({ event: { code: 'ABC', name: 'Office Party', santaAssignments: [{}] }, participants: people });
+      const res = await request(app).get('/manage').query({ code: 'abc' });
+      expect(res.text).not.toContain('edit-participant-dialog');
+    });
+
+    describe('after a failed save', () => {
+      const path = require('path');
+      const pug = require('pug');
+      const render = (locals) => pug.renderFile(path.join(__dirname, '..', 'views', 'manage.pug'), Object.assign({
+        title: 'T', code: 'ABC', name: 'Old', isStarted: false, participants: people
+      }, locals));
+      const failed = () => render({
+        failure: 'Invalid email address.',
+        editParticipantForm: {
+          participant_id: 'p1', name: 'Typed Name', email: 'typed@x.com',
+          address: 'Typed street', interests: 'Typed hobby', spouse: 'p2'
+        }
+      });
+
+      it('reopens the participant dialog with the banner and what was typed', () => {
+        const dialog = dialogHtml(failed());
+        expect(dialog).toContain('data-reopen="true"');
+        expect(dialog).toContain('role="alert"');
+        expect(dialog).toContain('Invalid email address.');
+        expect(dialog).toContain('value="Typed Name"');
+        expect(dialog).toContain('value="typed@x.com"');
+        expect(dialog).toContain('Typed street');
+        expect(dialog).toContain('Typed hobby');
+        expect(dialog).toMatch(/name="participant_id" value="p1"/);
+        expect(dialog).toMatch(/class="spouse-picker" data-participant-id="p1" data-spouse-id="p2"/);
+      });
+
+      it('leaves the event dialog closed and without the participant failure', () => {
+        const html = failed();
+        const eventDialog = html.slice(html.indexOf('<dialog id="edit-event-dialog"'), html.indexOf('</dialog>'));
+        expect(eventDialog).not.toContain('data-reopen');
+        expect(eventDialog).not.toContain('Invalid email address.');
+      });
+
+      it('does not reopen the participant dialog for an event-details failure', () => {
+        const html = render({ failure: 'Incorrect event password.', editForm: { name: 'x', description: '' } });
+        expect(dialogHtml(html)).not.toContain('data-reopen');
+        expect(dialogHtml(html)).not.toContain('Incorrect event password.');
+        expect(html).toContain('data-reopen="true"');
+      });
+
+      it('escapes typed values', () => {
+        const html = render({
+          failure: 'x',
+          editParticipantForm: { participant_id: '1', name: '"><b>x</b>', email: '', address: '<i>a</i>', interests: '', spouse: '' }
+        });
+        expect(html).not.toContain('<b>x</b>');
+        expect(html).not.toContain('<i>a</i>');
+      });
+    });
+  });
+
   describe('view rendering', () => {
     const path = require('path');
     const pug = require('pug');

@@ -453,6 +453,74 @@ describe('routes/index', () => {
     });
   });
 
+  describe('POST /update-registration failures', () => {
+    const body = {
+      email: 'typed@x.com', name: 'Typed Name', address: '1 St', interests: 'knitting',
+      spouse: 'sp1', code: 'abc', participant_id: PARTICIPANT_ID
+    };
+    const eventDoc = { code: 'ABC', name: 'Party' };
+    const stored = { _id: PARTICIPANT_ID, code: 'ABC', name: 'Old', email: 'stored@x.com' };
+
+    function dialogOf(html) {
+      const start = html.indexOf('<dialog id="edit-participant-dialog"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    }
+
+    it('re-renders the manage page with the failure instead of redirecting when a field is missing', async () => {
+      connectSucceeds({ events: { docs: [eventDoc], count: 1 }, participants: { docs: [stored] } });
+      const res = await request(app).post('/update-registration').type('form').send({ ...body, name: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      const dialog = dialogOf(res.text);
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('Missing required fields.');
+    });
+
+    it('reports an invalid email address in the dialog with status 400', async () => {
+      connectSucceeds({ events: { docs: [eventDoc], count: 1 }, participants: { docs: [stored] } });
+      const res = await request(app).post('/update-registration').type('form').send({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      expect(dialogOf(res.text)).toContain('Invalid email address.');
+    });
+
+    it('reports an unrecognized participant email with status 401 and keeps what was typed', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [eventDoc], count: 1 }, participants: { docs: [stored] } });
+      const res = await request(app).post('/update-registration').type('form').send(body);
+      expect(res.status).toBe(401);
+      const dialog = dialogOf(res.text);
+      expect(dialog).toContain('Unrecognized participant email address.');
+      expect(dialog).toContain('value="Typed Name"');
+      expect(dialog).toContain('value="typed@x.com"');
+      expect(dialog).toContain('knitting');
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('never puts the participant details in a redirect query string', async () => {
+      connectSucceeds({ events: { docs: [eventDoc], count: 1 }, participants: { docs: [stored] } });
+      const res = await request(app).post('/update-registration').type('form').send(body);
+      expect(res.headers.location || '').not.toContain('Typed');
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [], count: 0 } });
+      const res = await request(app).post('/update-registration').type('form').send(body);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 400 for an invalid event code without connecting', async () => {
+      const res = await request(app).post('/update-registration').type('form').send({ ...body, code: '<x>' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('does not echo object-valued body fields back into the page', async () => {
+      connectSucceeds({ events: { docs: [eventDoc], count: 1 }, participants: { docs: [stored] } });
+      const res = await request(app).post('/update-registration').send({ ...body, name: { $ne: '' } });
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('[object Object]');
+    });
+  });
+
   describe('POST /report-shipping', () => {
     const santas = [
       { _id: 'a', name: 'Ann', email: 'ann@x.com' },
@@ -597,10 +665,11 @@ describe('routes/index', () => {
         expect(calls.updateOne).toHaveLength(1);
       });
 
-      it('still reports an unknown event as unrecognized', async () => {
+      it('still rejects an unknown event, with a 404 page instead of a query-string redirect', async () => {
         const { calls } = connectSucceeds({ events: { docs: [] } });
         const res = await request(app).post('/update-registration').type('form').send(updateBody);
-        expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
+        expect(res.status).toBe(404);
+        expect(res.headers.location).toBeUndefined();
         expect(calls.updateOne).toHaveLength(0);
       });
     });

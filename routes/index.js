@@ -17,9 +17,11 @@ const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/data
 const { findEventByCode, findEventWithPassword, updateEventDetails } = require('../data/events');
 const { validateEventDetails } = require('../services/event-details');
 const { isEventStarted, EVENT_STARTED_MESSAGE } = require('../services/event-state');
+const { validateParticipantUpdate, participantFormValues } = require('../services/participant-update');
 
 const config = loadConfig();
 const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
+const UNRECOGNIZED_PARTICIPANT_FAILURE = 'Unrecognized participant email address. Your changes were not saved.';
 
 // Runs work(db) with a connected database; any failure becomes a 500 response.
 async function runWithDatabase(req, res, work) {
@@ -344,92 +346,45 @@ router.get('/update-registration', async function(req, res, next) {
 });
 
 router.post('/update-registration', async function(req, res) {
-  // Ensure we have required params
-  console.log(req.body);
-  if(!req.body.email || !req.body.name || !req.body.address || !req.body.code || !req.body.participant_id) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/update-registration?failure=true&message=Missing required fields.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&interests='+encodeURIComponent(req.body.interests || '')+
-     '&spouse='+encodeURIComponent(req.body.spouse || '')+
-     '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!validateEmail(req.body.email.trim())) {
-    console.log('Not added. Invalid email address.');
-    res.redirect('/update-registration?failure=true&message=Invalid email address.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&interests='+encodeURIComponent(req.body.interests || '')+
-     '&spouse='+encodeURIComponent(req.body.spouse || '')+
-     '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&interests='+encodeURIComponent(req.body.interests || '')+
-     '&spouse='+encodeURIComponent(req.body.spouse || '')+
-     '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-  const participantObjectId = toObjectId(req.body.participant_id);
+  const participantObjectId = toObjectId(body.participant_id);
   if (!participantObjectId) {
     res.status(400).send({ status: 400, message: 'Invalid participant id.' });
     return;
   }
 
-  var temp = {
-    name: req.body.name.trim(),
-    email: req.body.email.trim(),
-    address: req.body.address.trim(),
-    code: req.body.code.trim().toUpperCase(),
-    interests: req.body.interests || undefined,
-    spouse: req.body.spouse || undefined
-  };
-
+  const validation = validateParticipantUpdate(body);
+  // Prefill values for re-rendering the dialog; never includes the event password.
+  const editParticipantForm = participantFormValues(body);
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    var dbpar = db.collection(PARTICIPANTS);
-    const event = await findEventByCode(db, temp.code);
-    if(!event) {
-      res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
-       '&name='+encodeURIComponent(temp.name || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&address='+encodeURIComponent(temp.address || '')+
-       '&code='+encodeURIComponent(temp.code || '')+
-       '&spouse='+encodeURIComponent(req.body.spouse || '')+
-       '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-       '&interests='+encodeURIComponent(temp.interests || ''));
+    const event = await findEventByCode(db, code);
+    if (!event) {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
       return;
     }
     if (isEventStarted(event)) {
       res.status(400).send({ status: 400, message: EVENT_STARTED_MESSAGE });
       return;
     }
-    const results = await dbpar.find({_id: participantObjectId, code: temp.code}).toArray();
-    if(results.length <= 0 || results[0].email.toUpperCase() !== temp.email.toUpperCase()) {
-      console.log('Participant not recognized.');
-      res.redirect('/update-registration?failure=true&message=Unrecognized participant email address.'+
-      '&name='+encodeURIComponent(req.body.name || '')+
-      '&email='+encodeURIComponent(req.body.email || '')+
-      '&address='+encodeURIComponent(req.body.address || '')+
-      '&interests='+encodeURIComponent(req.body.interests || '')+
-      '&spouse='+encodeURIComponent(req.body.spouse || '')+
-      '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
-      '&code='+encodeURIComponent(req.body.code || ''));
+    if (!validation.valid) {
+      await renderManageFailure(res, db, code, { failure: validation.message, editParticipantForm: editParticipantForm }, 400);
       return;
     }
-    await dbpar.updateOne({ _id: results[0]._id, code: temp.code }, {$set: temp});
-    console.log('Successfully added: ' + temp.name);
-    res.redirect('/manage?isupdated=true&code='+temp.code);
+    const participants = db.collection(PARTICIPANTS);
+    const results = await participants.find({_id: participantObjectId, code: code}).toArray();
+    if (results.length <= 0 || results[0].email.toUpperCase() !== validation.details.email.toUpperCase()) {
+      console.log('Participant not recognized.');
+      await renderManageFailure(res, db, code, { failure: UNRECOGNIZED_PARTICIPANT_FAILURE, editParticipantForm: editParticipantForm }, 401);
+      return;
+    }
+    await participants.updateOne({ _id: results[0]._id, code: code }, {$set: validation.details});
+    console.log('Successfully updated: ' + validation.details.name);
+    res.redirect('/manage?isupdated=true&code=' + code);
   });
 });
 
