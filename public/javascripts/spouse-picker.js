@@ -33,16 +33,12 @@
       selection.hidden = true;
     }
 
-    function createOption(value, displayName, checked) {
-      var label = document.createElement('label');
-      var radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'spouse';
-      radio.value = value;
-      radio.checked = checked;
-      label.appendChild(radio);
-      label.appendChild(document.createTextNode(displayName));
-      return label;
+    function createOption(value, displayName, selected) {
+      var option = document.createElement('option');
+      option.value = value;
+      option.textContent = displayName;
+      option.selected = selected;
+      return option;
     }
 
     function showOptions(participants) {
