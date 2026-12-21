@@ -216,15 +216,7 @@ block content
               +banner('failure', shippingReportFailure)
           input(type='hidden', name='code', value=code)
           div.form-style-1
-            div.form-row
-              fieldset#report-shipping-recipients
-                legend Select gift recipient
-                  +requiredMark()
-                div.subtext
-                  each val in people
-                    label
-                      input(type='radio', name='recipient', value=val.name, checked=(rs.recipient === val.name), required=true)
-                      span #{val.name}
+            +recipientSelect('report-shipping-recipient', people, rs.recipient)
             div.form-row
               label(for='report-shipping-email') Your Email Address
                 +requiredMark()

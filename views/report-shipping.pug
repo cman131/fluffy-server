@@ -7,18 +7,7 @@ block content
   h1.centered= title
   form(action='/report-shipping', method='post')
     div.form-style-1
-      div.form-row
-        fieldset(id='recipient-selection')
-          legend Select gift recipient
-            span.required(aria-hidden='true') *
-          div.subtext
-            for participant in participants
-              label
-                if participant.name === recipient
-                  input(type='radio', name='recipient', value=participant.name, checked=true, required=true)
-                else
-                  input(type='radio', name='recipient', value=participant.name, required=true)
-                span=participant.name
+      +recipientSelect('recipient', participants, recipient)
       +codeField(code)
       div.form-row
         label(for='email') Your Email Address

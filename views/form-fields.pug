@@ -11,3 +11,14 @@ mixin codeField(value, hint)
       +requiredMark()
     p.field-hint(id='code-hint')= hint || ('Use ' + rules)
     input.field-long(name='code', type='text', id='code', value=value, required=true, minlength=codeMinLength, maxlength=codeMaxLength, pattern=codePattern, title=rules, autocomplete='off', aria-describedby='code-hint')
+
+//- Required dropdown of participants. The disabled placeholder keeps `required`
+//- meaningful; `selected` pre-selects a name (e.g. after a failed submit).
+mixin recipientSelect(id, people, selected)
+  div.form-row
+    label(for=id) Select gift recipient
+      +requiredMark()
+    select.field-select(name='recipient', id=id, required=true)
+      option(value='', disabled=true, selected=!selected) Select a recipient
+      each person in (people || [])
+        option(value=person.name, selected=(person.name === selected))= person.name
