@@ -14,8 +14,9 @@ const { noticeFromQuery } = require('../services/manage-notice');
 const { summarizeProgress } = require('../services/event-progress');
 const { loadConfig } = require('../services/app-config');
 const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
-const { findEventWithPassword, updateEventDetails } = require('../data/events');
+const { findEventByCode, findEventWithPassword, updateEventDetails } = require('../data/events');
 const { validateEventDetails } = require('../services/event-details');
+const { isEventStarted, EVENT_STARTED_MESSAGE } = require('../services/event-state');
 
 const config = loadConfig();
 const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
@@ -276,7 +277,7 @@ router.get('/report-shipping', async function(req, res, next) {
   }
 });
 
-router.get('/registration', function(req, res, next) {
+router.get('/registration', async function(req, res, next) {
   var result = {title: 'Secret Santa - Register'};
   result.name = req.query.name || '';
   result.email = req.query.email || '';
@@ -287,7 +288,20 @@ router.get('/registration', function(req, res, next) {
     result.failure = true;
     result.message = req.query.message || 'Issue Unknown. Contact admin.';
   }
-  res.render('registration', result);
+  const code = String(req.query.code || '').toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.render('registration', result);
+    return;
+  }
+  await runWithDatabase(req, res, async (db) => {
+    const event = await findEventByCode(db, code);
+    if (isEventStarted(event)) {
+      result.failure = true;
+      result.message = EVENT_STARTED_MESSAGE;
+      res.status(400);
+    }
+    res.render('registration', result);
+  });
 });
 
 router.get('/update-registration', async function(req, res, next) {
@@ -303,8 +317,8 @@ router.get('/update-registration', async function(req, res, next) {
       res.status(404).send({ status: 404 });
       return;
     }
-    else if (!!events[0].santaAssignments) {
-      res.status(400).send({ status: 400, message: 'Event has already begun.' });
+    else if (isEventStarted(events[0])) {
+      res.status(400).send({ status: 400, message: EVENT_STARTED_MESSAGE });
       return;
     }
     const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
@@ -384,9 +398,8 @@ router.post('/update-registration', async function(req, res) {
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
     var dbpar = db.collection(PARTICIPANTS);
-    var dbeve = db.collection(EVENTS);
-    const count = await dbeve.countDocuments({code: temp.code});
-    if(count <= 0) {
+    const event = await findEventByCode(db, temp.code);
+    if(!event) {
       res.redirect('/update-registration?failure=true&message=Unrecognized event code.'+
        '&name='+encodeURIComponent(temp.name || '')+
        '&email='+encodeURIComponent(temp.email || '')+
@@ -395,6 +408,10 @@ router.post('/update-registration', async function(req, res) {
        '&spouse='+encodeURIComponent(req.body.spouse || '')+
        '&participant_id='+encodeURIComponent(req.body.participant_id || '')+
        '&interests='+encodeURIComponent(temp.interests || ''));
+      return;
+    }
+    if (isEventStarted(event)) {
+      res.status(400).send({ status: 400, message: EVENT_STARTED_MESSAGE });
       return;
     }
     const results = await dbpar.find({_id: participantObjectId, code: temp.code}).toArray();
@@ -548,10 +565,19 @@ router.post('/register', async function(req, res) {
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
     var dbpar = db.collection(PARTICIPANTS);
-    var dbeve = db.collection(EVENTS);
-    const count = await dbeve.countDocuments({code: temp.code});
-    if(count <= 0) {
+    const event = await findEventByCode(db, temp.code);
+    if(!event) {
       res.redirect('/registration?failure=true&message=Unrecognized event code.'+
+       '&name='+encodeURIComponent(temp.name || '')+
+       '&email='+encodeURIComponent(temp.email || '')+
+       '&address='+encodeURIComponent(temp.address || '')+
+       '&code='+encodeURIComponent(temp.code || '')+
+       '&interests='+encodeURIComponent(temp.interests || ''));
+      return;
+    }
+    if (isEventStarted(event)) {
+      console.log('Not added. Event already started.');
+      res.redirect('/registration?failure=true&message=' + EVENT_STARTED_MESSAGE +
        '&name='+encodeURIComponent(temp.name || '')+
        '&email='+encodeURIComponent(temp.email || '')+
        '&address='+encodeURIComponent(temp.address || '')+
