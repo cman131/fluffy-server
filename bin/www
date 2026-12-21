@@ -11,6 +11,8 @@ require('dotenv').config({ quiet: true });
 var app = require('../app');
 var debug = require('debug')('fluffy-server:server');
 var http = require('http');
+var MongoClient = require('mongodb').MongoClient;
+var { closeSharedClient } = require('../data/database');
 var siteUrl = require('../services/site-url');
 var { loadConfig } = require('../services/app-config');
 
@@ -38,6 +40,22 @@ var server = http.createServer(app);
 server.listen(port, process.env.HOST || '127.0.0.1');
 server.on('error', onError);
 server.on('listening', onListening);
+
+/**
+ * Stop accepting connections, then close the shared Mongo client, on shutdown.
+ */
+
+function shutdown(signal) {
+  debug('Received ' + signal + ', shutting down');
+  server.close(function() {
+    closeSharedClient(MongoClient).then(function() {
+      process.exit(0);
+    });
+  });
+}
+
+process.on('SIGINT', function() { shutdown('SIGINT'); });
+process.on('SIGTERM', function() { shutdown('SIGTERM'); });
 
 /**
  * Normalize a port into a number, string, or false.

@@ -3,7 +3,6 @@ const {
   findEventWithParticipants,
   findEventWithPassword,
   updateEventDetails,
-  eventExists,
   createEvent,
   saveAssignments
 } = require('../../data/events');
@@ -125,26 +124,25 @@ describe('findEventWithParticipants', () => {
   });
 });
 
-describe('eventExists', () => {
-  it('is true when an event has the code', async () => {
-    const { db, calls } = fakeDb({ eventCount: 1 });
-    expect(await eventExists(db, 'ABC')).toBe(true);
-    expect(calls.collection).toEqual(['events']);
-    expect(calls.countDocuments).toEqual([{ code: 'ABC' }]);
-  });
-
-  it('is false when no event has the code', async () => {
-    const { db } = fakeDb({ eventCount: 0 });
-    expect(await eventExists(db, 'ABC')).toBe(false);
-  });
-});
-
 describe('createEvent', () => {
-  it('inserts the event document', async () => {
+  it('inserts the event document and reports it created', async () => {
     const { db, calls } = fakeDb();
-    await createEvent(db, { code: 'ABC', name: 'Party' });
+    const outcome = await createEvent(db, { code: 'ABC', name: 'Party' });
+    expect(outcome).toBe('created');
     expect(calls.collection).toEqual(['events']);
     expect(calls.insertOne).toEqual([{ code: 'ABC', name: 'Party' }]);
+  });
+
+  it('reports a duplicate when the unique code index rejects the insert', async () => {
+    const { db } = fakeDb();
+    db.collection().insertOne.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    expect(await createEvent(db, { code: 'ABC' })).toBe('duplicate');
+  });
+
+  it('rethrows any other insert failure', async () => {
+    const { db } = fakeDb();
+    db.collection().insertOne.mockRejectedValue(new Error('network down'));
+    await expect(createEvent(db, { code: 'ABC' })).rejects.toThrow('network down');
   });
 });
 

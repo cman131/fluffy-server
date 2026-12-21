@@ -22,6 +22,7 @@ const { MongoClient } = require('mongodb');
 const app = require('../../app');
 
 const PARTICIPANT_ID = '507f1f77bcf86cd799439011';
+const DUPLICATE_KEY_ERROR = Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
 
 /**
  * Builds a fake Mongo client. `data` maps collection name to an object with
@@ -47,8 +48,9 @@ function buildFakeClient(data = {}) {
       },
       insertOne: (doc) => {
         calls.insertOne.push({ name, doc });
-        return Promise.resolve({ insertedId: 'x' });
+        return cfg.insertError ? Promise.reject(cfg.insertError) : Promise.resolve({ insertedId: 'x' });
       },
+      createIndex: () => Promise.resolve('index'),
       updateOne: (filter, update) => {
         calls.updateOne.push({ name, filter, update });
         return Promise.resolve({
@@ -781,14 +783,13 @@ describe('routes/index', () => {
       expect(calls.updateOne).toHaveLength(0);
     });
 
-    it('closes the client and reports when the sender is not the recipient\'s santa', async () => {
-      const { client, calls } = connectStarted();
+    it('reports when the sender is not the recipient\'s santa', async () => {
+      const { calls } = connectStarted();
       const res = await post({ ...body, recipient: 'Ann' });
       expect(res.status).toBe(403);
       expect(dialogOf(res.text, 'report-shipping-dialog')).toContain('You are not Ann\'s santa.');
       expect(calls.updateOne).toHaveLength(0);
       expect(mockSendMails).not.toHaveBeenCalled();
-      expect(client.close).toHaveBeenCalledTimes(1);
     });
 
     it('never puts the email or estimate in a redirect query string', async () => {
@@ -976,10 +977,10 @@ describe('routes/index', () => {
         expect(res.text).not.toContain('hunter2');
       });
 
-      it('closes the client when it rejects a started event', async () => {
+      it('leaves the shared client open when it rejects a started event', async () => {
         const { client } = connectSucceeds({ events: { docs: [STARTED_EVENT] } });
         await request(app).post('/register').type('form').send(registerBody);
-        expect(client.close).toHaveBeenCalledTimes(1);
+        expect(client.close).not.toHaveBeenCalled();
       });
 
       it('registers into an open event', async () => {
@@ -1030,41 +1031,42 @@ describe('routes/index', () => {
     });
   });
 
-  describe('closing the database client', () => {
-    it('closes the client after a successful request', async () => {
+  describe('the shared database client', () => {
+    it('stays open after a successful request', async () => {
       const { client } = connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'P' }] }, participants: { docs: [] } });
       const res = await request(app).get('/manage?code=ABC');
       expect(res.status).toBe(200);
-      expect(client.close).toHaveBeenCalledTimes(1);
+      expect(client.close).not.toHaveBeenCalled();
     });
 
-    it('closes the client when a query fails', async () => {
+    it('stays open when a query fails', async () => {
       const { client } = connectSucceeds({ events: { findError: new Error('boom') } });
       const res = await request(app).get('/manage?code=ABC');
       expect(res.status).toBe(500);
-      expect(client.close).toHaveBeenCalledTimes(1);
+      expect(client.close).not.toHaveBeenCalled();
     });
 
-    it('closes the client when /start only re-sends emails for a started event', async () => {
+    it('is connected once and reused across requests', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'P' }] }, participants: { docs: [] } });
+      await request(app).get('/manage?code=ABC');
+      await request(app).get('/manage?code=ABC');
+      expect(MongoClient.connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays open when /start only re-sends emails for a started event', async () => {
       const { client } = connectSucceeds({
         events: { docs: [{ code: 'ABC', passwd: 'secret', santaAssignments: [{ name: 'A', email: 'a@x.com', address: '1' }] }] }
       });
       const res = await request(app).post('/start?code=ABC').type('form').send({ passwd: 'secret' });
       expect(res.status).toBe(302);
-      expect(client.close).toHaveBeenCalledTimes(1);
+      expect(client.close).not.toHaveBeenCalled();
     });
 
-    it('responds 500 when a write fails', async () => {
-      const { client } = connectSucceeds({ events: { count: 0 } });
-      client.db = () => ({
-        collection: () => ({
-          countDocuments: () => Promise.resolve(0),
-          insertOne: () => Promise.reject(new Error('write failed'))
-        })
-      });
+    it('responds 500 when a write fails for a reason other than a duplicate', async () => {
+      const { client } = connectSucceeds({ events: { insertError: new Error('write failed') } });
       const res = await request(app).post('/createevent').type('form').send({ code: 'abc', name: 'P', passwd: 'x' });
       expect(res.status).toBe(500);
-      expect(client.close).toHaveBeenCalledTimes(1);
+      expect(client.close).not.toHaveBeenCalled();
     });
   });
 
@@ -1107,13 +1109,13 @@ describe('routes/index', () => {
       expect(res.text).toContain('Missing required fields.');
     });
 
-    it('responds 409 without creating anything when the code is taken', async () => {
-      const { calls } = connectSucceeds({ events: { count: 1 } });
+    it('responds 409 when the unique index rejects the code as taken', async () => {
+      connectSucceeds({ events: { insertError: DUPLICATE_KEY_ERROR } });
       const res = await post(body);
       expect(res.status).toBe(409);
       expect(res.text).toContain('Event code already taken.');
       expect(res.text).not.toContain('hunter2');
-      expect(calls.insertOne).toHaveLength(0);
+      expect(res.headers.location).toBeUndefined();
     });
 
     it('stores the password as typed and the code upper-cased', async () => {
@@ -1169,15 +1171,15 @@ describe('routes/index', () => {
       expect(MongoClient.connect).not.toHaveBeenCalled();
     });
 
-    it('responds 409 without inserting when the email is already registered', async () => {
-      const { calls } = connectSucceeds({
+    it('responds 409 when the unique index rejects the email as already registered', async () => {
+      connectSucceeds({
         events: { docs: [{ code: 'ABC' }] },
-        participants: { docs: [{ _id: 'p1', email: ' ANN@x.com ' }] }
+        participants: { docs: [], insertError: DUPLICATE_KEY_ERROR }
       });
       const res = await post(body);
       expect(res.status).toBe(409);
       expect(res.text).toContain('Already registered.');
-      expect(calls.insertOne).toHaveLength(0);
+      expect(res.headers.location).toBeUndefined();
     });
 
     it('stores the trimmed details under the upper-cased code', async () => {
@@ -1281,7 +1283,7 @@ describe('routes/index', () => {
   });
 
   describe('writes use non-deprecated driver methods', () => {
-    it('POST /createevent counts with countDocuments and inserts with insertOne', async () => {
+    it('POST /createevent inserts with insertOne and does no separate existence check', async () => {
       const { calls } = connectSucceeds({ events: { count: 0 } });
       const res = await request(app)
         .post('/createevent')
@@ -1289,7 +1291,7 @@ describe('routes/index', () => {
         .send({ code: 'abc', name: 'Party', passwd: 'secret' });
       expect(res.status).toBe(302);
       expect(res.headers.location).toBe('/manage?iscreation=true&code=ABC');
-      expect(calls.countDocuments[0].query).toEqual({ code: 'ABC' });
+      expect(calls.countDocuments).toHaveLength(0);
       expect(calls.insertOne[0].doc).toMatchObject({ code: 'ABC', name: 'Party' });
     });
 

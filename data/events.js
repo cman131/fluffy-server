@@ -1,4 +1,4 @@
-const { EVENTS } = require('./database');
+const { EVENTS, isDuplicateKeyError } = require('./database');
 const { listByCode } = require('./participants');
 
 // Returns the event with this code, or null.
@@ -44,13 +44,18 @@ async function findEventWithParticipants(db, code) {
   return { event, participants };
 }
 
-async function eventExists(db, code) {
-  const count = await db.collection(EVENTS).countDocuments({ code: code });
-  return count > 0;
-}
-
+// Inserts the event. Resolves to 'created', or 'duplicate' when the unique
+// code index rejects it, so a double-submit gives the same outcome as a clash.
 async function createEvent(db, event) {
-  await db.collection(EVENTS).insertOne(event);
+  try {
+    await db.collection(EVENTS).insertOne(event);
+    return 'created';
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      return 'duplicate';
+    }
+    throw err;
+  }
 }
 
 async function saveAssignments(db, code, assignments) {
@@ -60,7 +65,6 @@ async function saveAssignments(db, code, assignments) {
 module.exports = {
   findEventByCode,
   findEventWithParticipants,
-  eventExists,
   createEvent,
   saveAssignments,
   findEventWithPassword,
