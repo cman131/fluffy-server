@@ -6,6 +6,7 @@ const {
   findShippingParties,
   notSantaMessage
 } = require('../../services/report-request');
+const { NAME_MAX_LENGTH, EMAIL_MAX_LENGTH, DATE_TEXT_MAX_LENGTH } = require('../../services/validation');
 
 describe('validateShippingReport', () => {
   const input = { recipient: ' Bob ', email: ' ann@x.com ', deliveryestimate: ' 2026-12-24 ', code: 'abc' };
@@ -50,6 +51,23 @@ describe('validateShippingReport', () => {
   it('does not throw without input', () => {
     expect(validateShippingReport(undefined).valid).toBe(false);
   });
+
+  it('rejects a repeated field instead of throwing', () => {
+    expect(validateShippingReport({ ...input, recipient: ['Bob', 'Cat'] })).toEqual({
+      valid: false,
+      message: 'Missing required fields.'
+    });
+  });
+
+  it('rejects a recipient over the length limit', () => {
+    const result = validateShippingReport({ ...input, recipient: 'x'.repeat(NAME_MAX_LENGTH + 1) });
+    expect(result.valid).toBe(false);
+    expect(result.message).toContain(String(NAME_MAX_LENGTH));
+  });
+
+  it('rejects a delivery estimate over the length limit', () => {
+    expect(validateShippingReport({ ...input, deliveryestimate: 'x'.repeat(DATE_TEXT_MAX_LENGTH + 1) }).valid).toBe(false);
+  });
 });
 
 describe('validateReceiptReport', () => {
@@ -71,6 +89,17 @@ describe('validateReceiptReport', () => {
   it('rejects an object-valued email and does not throw without input', () => {
     expect(validateReceiptReport({ email: { $ne: '' } }).valid).toBe(false);
     expect(validateReceiptReport(null).valid).toBe(false);
+  });
+
+  it('rejects a repeated email field instead of throwing', () => {
+    expect(validateReceiptReport({ email: ['a@x.com', 'b@x.com'] })).toEqual({
+      valid: false,
+      message: 'Missing required fields.'
+    });
+  });
+
+  it('rejects an email over the length limit', () => {
+    expect(validateReceiptReport({ email: 'a'.repeat(EMAIL_MAX_LENGTH) + '@x.com' }).valid).toBe(false);
   });
 });
 

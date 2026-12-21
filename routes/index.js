@@ -4,11 +4,14 @@ const mailer = require('../services/mailer');
 const emailNotes = require('../services/email-notes');
 const siteUrl = require('../services/site-url');
 const {
-  isValidEventCode,
   EVENT_CODE_MIN_LENGTH,
   EVENT_CODE_MAX_LENGTH,
   EVENT_CODE_HTML_PATTERN
 } = require('../services/event-code');
+const { normalizeEventCode, sameText, UNRECOGNIZED_EVENT_CODE_MESSAGE } = require('../services/validation');
+const { FORM_TITLES, renderFormFailure, renderChooseFailure } = require('../services/form-failure');
+const { validateNewEvent, newEventFormValues } = require('../services/new-event');
+const { validateRegistration, registrationFormValues } = require('../services/registration');
 const { sendServerError } = require('../services/server-error');
 const { noticeFromQuery } = require('../services/manage-notice');
 const { summarizeProgress } = require('../services/event-progress');
@@ -51,6 +54,8 @@ const {
 
 const config = loadConfig();
 const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
+const CODE_TAKEN_MESSAGE = 'Event code already taken.';
+const ALREADY_REGISTERED_MESSAGE = 'Already registered.';
 const UNRECOGNIZED_PARTICIPANT_FAILURE = 'Unrecognized participant email address. Your changes were not saved.';
 
 // Runs work(db) with a connected database; any failure becomes a 500 response.
@@ -68,7 +73,7 @@ router.get('/', function(req, res, next) {
 });
 
 router.get('/create', function(req, res, next) {
-  var result = {title: 'Create Secret Santa Event'};
+  var result = {title: FORM_TITLES.create};
   result.name = req.query.name || '';
   result.code = req.query.code || '';
   result.description = req.query.description || '';
@@ -82,48 +87,31 @@ router.get('/create', function(req, res, next) {
   res.render('create', result);
 });
 
+// Failures re-render the form, so what was typed is never put in a URL. The
+// prefill values never include the event password.
 router.post('/createevent', async function(req, res) {
-  // Ensure we have required params
-  if(!req.body.code || !req.body.name || !req.body.passwd) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/create?failure=true&message=Missing required fields.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&passwd='+encodeURIComponent(req.body.passwd || '')+
-     '&description='+encodeURIComponent(req.body.description || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/create?failure=true&message=Invalid event code.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&passwd='+encodeURIComponent(req.body.passwd || '')+
-     '&description='+encodeURIComponent(req.body.description || ''));
+  const body = req.body || {};
+  const validation = validateNewEvent(body);
+  const form = newEventFormValues(body);
+  if (!validation.valid) {
+    renderFormFailure(res, 'create', { message: validation.message, values: form });
     return;
   }
 
-  var temp = {
-    name: req.body.name,
-    passwd: req.body.passwd,
-    code: req.body.code.toUpperCase()
-  };
-  if(req.body.description) {
-    temp.description = req.body.description;
+  const details = validation.details;
+  const event = { name: details.name, passwd: details.passwd, code: details.code };
+  if (details.description) {
+    event.description = details.description;
   }
 
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    if(await eventExists(db, temp.code)) {
-      res.redirect('/create?failure=true&message=Event code already taken.'+
-       '&name='+encodeURIComponent(req.body.name || '')+
-       '&code='+encodeURIComponent(req.body.code || '')+
-       '&passwd='+encodeURIComponent(req.body.passwd || '')+
-       '&description='+encodeURIComponent(req.body.description || ''));
+    if (await eventExists(db, event.code)) {
+      renderFormFailure(res, 'create', { status: 409, message: CODE_TAKEN_MESSAGE, values: form });
       return;
     }
-    await createEvent(db, temp);
-    console.log('Successfully created: ' + temp.name);
-    res.redirect('/manage?iscreation=true&code='+temp.code);
+    await createEvent(db, event);
+    console.log('Successfully created: ' + event.name);
+    res.redirect('/manage?iscreation=true&code=' + event.code);
   });
 });
 
@@ -160,9 +148,9 @@ router.get('/message-santa', function(req, res, next) {
 // was typed is never put in a URL. Success redirects back to the manage page.
 router.post('/message-santa', async function(req, res) {
   const body = req.body || {};
-  const code = String(body.code || '').trim().toUpperCase();
-  if (!isValidEventCode(code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  const code = normalizeEventCode(body.code);
+  if (!code) {
+    renderChooseFailure(res, 400);
     return;
   }
   const validation = validateSantaMessage(body);
@@ -195,9 +183,9 @@ router.post('/message-santa', async function(req, res) {
 
 router.post('/message-participant', async function(req, res) {
   const body = req.body || {};
-  const code = String(body.code || '').trim().toUpperCase();
-  if (!isValidEventCode(code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  const code = normalizeEventCode(body.code);
+  if (!code) {
+    renderChooseFailure(res, 400);
     return;
   }
   const validation = validateParticipantMessage(body);
@@ -225,8 +213,9 @@ router.post('/message-participant', async function(req, res) {
 });
 
 // Resolves with the event's participants, or with null after sending a 404/500 response.
-async function getParticipants(code, req, res) {
-  if (!isValidEventCode(code)) {
+async function getParticipants(rawCode, req, res) {
+  const code = normalizeEventCode(rawCode);
+  if (!code) {
     res.status(404).send({status: 404});
     return null;
   }
@@ -243,7 +232,7 @@ async function getParticipants(code, req, res) {
 }
 
 router.get('/report-shipping', async function(req, res, next) {
-  var result = {title: 'Secret Santa - Report shipping'};
+  var result = {title: FORM_TITLES['report-shipping']};
   result.recipient = req.query.recipient || '';
   result.code = req.query.code || '';
   result.email = req.query.email || '';
@@ -261,7 +250,7 @@ router.get('/report-shipping', async function(req, res, next) {
 });
 
 router.get('/registration', async function(req, res, next) {
-  var result = {title: 'Secret Santa - Register'};
+  var result = {title: FORM_TITLES.registration};
   result.name = req.query.name || '';
   result.email = req.query.email || '';
   result.address = req.query.address || '';
@@ -271,8 +260,8 @@ router.get('/registration', async function(req, res, next) {
     result.failure = true;
     result.message = req.query.message || 'Issue Unknown. Contact admin.';
   }
-  const code = String(req.query.code || '').toUpperCase();
-  if (!isValidEventCode(code)) {
+  const code = normalizeEventCode(req.query.code);
+  if (!code) {
     res.render('registration', result);
     return;
   }
@@ -288,9 +277,9 @@ router.get('/registration', async function(req, res, next) {
 });
 
 router.get('/update-registration', async function(req, res, next) {
-  var code = String(req.query.code || '').toUpperCase();
+  var code = normalizeEventCode(req.query.code);
   var participantId = req.query.participant_id;
-  if (!isValidEventCode(code)) {
+  if (!code) {
     res.status(400).send({ status: 400, message: 'Invalid event code.' });
     return;
   }
@@ -326,9 +315,9 @@ router.get('/update-registration', async function(req, res, next) {
 
 router.post('/update-registration', async function(req, res) {
   const body = req.body || {};
-  const code = String(body.code || '').trim().toUpperCase();
-  if (!isValidEventCode(code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  const code = normalizeEventCode(body.code);
+  if (!code) {
+    renderChooseFailure(res, 400);
     return;
   }
   if (!toObjectId(body.participant_id)) {
@@ -354,7 +343,7 @@ router.post('/update-registration', async function(req, res) {
       return;
     }
     const participant = await participantsRepo.findById(db, code, body.participant_id);
-    if (!participant || participant.email.toUpperCase() !== validation.details.email.toUpperCase()) {
+    if (!participant || !sameText(participant.email, validation.details.email)) {
       console.log('Participant not recognized.');
       await renderManageFailure(res, db, code, { failure: UNRECOGNIZED_PARTICIPANT_FAILURE, editParticipantForm: editParticipantForm }, 401);
       return;
@@ -366,11 +355,11 @@ router.post('/update-registration', async function(req, res) {
 });
 
 router.get('/manage', async function(req, res, next) {
-  if(!req.query.code || !isValidEventCode(req.query.code)) {
+  var code = normalizeEventCode(req.query.code);
+  if(!code) {
     res.render('choose', {title: 'Choose Event'});
     return;
   }
-  var code = req.query.code.toUpperCase();
   await runWithDatabase(req, res, async (db) => {
     if(!await renderManage(res, db, code, { notice: noticeFromQuery(req.query) })) {
       res.render('choose', {title: 'Choose Event', failure: true});
@@ -408,11 +397,11 @@ async function renderManageFailure(res, db, code, extras, status) {
 }
 
 router.post('/edit-event', async function(req, res) {
-  if(!req.query.code || !isValidEventCode(req.query.code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  var code = normalizeEventCode(req.query.code);
+  if(!code) {
+    renderChooseFailure(res, 400);
     return;
   }
-  var code = req.query.code.toUpperCase();
   const body = req.body || {};
   const validation = validateEventDetails(body);
   // Prefill values for re-rendering the form; never includes the password.
@@ -442,93 +431,47 @@ router.post('/edit-event', async function(req, res) {
 });
 
 router.get('/event-participants-list/:code', async function(req, res) {
-  if(!req.params.code || !isValidEventCode(req.params.code)) {
+  var code = normalizeEventCode(req.params.code);
+  if(!code) {
     res.status(404).send({status: 404});
     return;
   }
-  var code = req.params.code.toUpperCase();
   const docs = await getParticipants(code, req, res);
   if (docs) {
     res.send({ status: 200, items: docs });
   }
 });
 
+// Failures re-render the registration form with what was typed instead of
+// redirecting, so the participant's details never end up in a URL.
 router.post('/register', async function(req, res) {
-  // Ensure we have required params
-  if(!req.body.email || !req.body.name || !req.body.address || !req.body.code) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/registration?failure=true&message=Missing required fields.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&interests='+encodeURIComponent(req.body.interests || ''));
-    return;
-  } else if(!validateEmail(req.body.email.trim())) {
-    console.log('Not added. Invalid email address.');
-    res.redirect('/registration?failure=true&message=Invalid email address.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&interests='+encodeURIComponent(req.body.interests || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/registration?failure=true&message=Unrecognized event code.'+
-     '&name='+encodeURIComponent(req.body.name || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&address='+encodeURIComponent(req.body.address || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&interests='+encodeURIComponent(req.body.interests || ''));
+  const body = req.body || {};
+  const validation = validateRegistration(body);
+  const form = registrationFormValues(body);
+  const fail = (message, status) => renderFormFailure(res, 'registration', { status, message, values: form });
+  if (!validation.valid) {
+    fail(validation.message, 400);
     return;
   }
 
-  var temp = {
-    name: req.body.name.trim(),
-    email: req.body.email.trim(),
-    address: req.body.address.trim(),
-    code: req.body.code.trim().toUpperCase(),
-    spouse: req.body.spouse
-  };
-  if(req.body.interests) {
-    temp.interests = req.body.interests;
-  }
-
+  const participant = validation.details;
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    const event = await findEventByCode(db, temp.code);
-    if(!event) {
-      res.redirect('/registration?failure=true&message=Unrecognized event code.'+
-       '&name='+encodeURIComponent(temp.name || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&address='+encodeURIComponent(temp.address || '')+
-       '&code='+encodeURIComponent(temp.code || '')+
-       '&interests='+encodeURIComponent(temp.interests || ''));
+    const event = await findEventByCode(db, participant.code);
+    if (!event) {
+      fail(UNRECOGNIZED_EVENT_CODE_MESSAGE, 404);
       return;
     }
     if (isEventStarted(event)) {
-      console.log('Not added. Event already started.');
-      res.redirect('/registration?failure=true&message=' + EVENT_STARTED_MESSAGE +
-       '&name='+encodeURIComponent(temp.name || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&address='+encodeURIComponent(temp.address || '')+
-       '&code='+encodeURIComponent(temp.code || '')+
-       '&interests='+encodeURIComponent(temp.interests || ''));
+      fail(EVENT_STARTED_MESSAGE, 400);
       return;
     }
-    if(await participantsRepo.findByEmail(db, temp.code, temp.email)) {
-      console.log('Not added. Already in db.');
-      res.redirect('/registration?failure=true&message=Already registered.'+
-       '&name='+encodeURIComponent(temp.name || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&address='+encodeURIComponent(temp.address || '')+
-       '&code='+encodeURIComponent(temp.code || '')+
-       '&interests='+encodeURIComponent(temp.interests || ''));
+    if (await participantsRepo.findByEmail(db, participant.code, participant.email)) {
+      fail(ALREADY_REGISTERED_MESSAGE, 409);
       return;
     }
-    await participantsRepo.insert(db, temp);
-    console.log('Successfully added: ' + temp.name);
-    res.redirect('/manage?isaddition=true&code='+temp.code);
+    await participantsRepo.insert(db, participant);
+    console.log('Successfully added: ' + participant.name);
+    res.redirect('/manage?isaddition=true&code=' + participant.code);
   });
 });
 
@@ -536,9 +479,9 @@ router.post('/register', async function(req, res) {
 // email and delivery estimate are never put in a URL.
 router.post('/report-shipping', async function(req, res) {
   const body = req.body || {};
-  const code = String(body.code || '').trim().toUpperCase();
-  if (!isValidEventCode(code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  const code = normalizeEventCode(body.code);
+  if (!code) {
+    renderChooseFailure(res, 400);
     return;
   }
   const validation = validateShippingReport(body);
@@ -548,7 +491,7 @@ router.post('/report-shipping', async function(req, res) {
     const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, reportShippingForm: reportShippingForm }, status);
     const event = await findEventByCode(db, code);
     if (!event) {
-      res.status(404).render('choose', {title: 'Choose Event', failure: true});
+      renderChooseFailure(res, 404);
       return;
     }
     if (!validation.valid) {
@@ -566,7 +509,7 @@ router.post('/report-shipping', async function(req, res) {
       return;
     }
     const receiver = parties.receiver;
-    if (receiver.name.trim().toUpperCase() !== details.recipient.toUpperCase()) {
+    if (!sameText(receiver.name, details.recipient)) {
       await fail(notSantaMessage(details.recipient), 403);
       return;
     }
@@ -587,7 +530,7 @@ router.post('/report-shipping', async function(req, res) {
 });
 
 router.get('/report-received', function(req, res, next) {
-  var result = {title: 'Secret Santa - Report gift received'};
+  var result = {title: FORM_TITLES['report-received']};
   result.code = req.query.code || '';
   result.email = req.query.email || '';
   if(req.query.failure) {
@@ -597,11 +540,13 @@ router.get('/report-received', function(req, res, next) {
   res.render('report-received', result);
 });
 
+// Failures re-render the manage page with the receipt dialog reopened, so the
+// participant's email is never put in a URL.
 router.post('/report-received', async function(req, res) {
   const body = req.body || {};
-  const code = String(body.code || '').trim().toUpperCase();
-  if (!isValidEventCode(code)) {
-    res.status(400).render('choose', {title: 'Choose Event', failure: true});
+  const code = normalizeEventCode(body.code);
+  if (!code) {
+    renderChooseFailure(res, 400);
     return;
   }
   const validation = validateReceiptReport(body);
@@ -610,7 +555,7 @@ router.post('/report-received', async function(req, res) {
     const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, reportReceivedForm: reportReceivedForm }, status);
     const event = await findEventByCode(db, code);
     if (!event) {
-      res.status(404).render('choose', {title: 'Choose Event', failure: true});
+      renderChooseFailure(res, 404);
       return;
     }
     if (!validation.valid) {
@@ -633,11 +578,11 @@ router.post('/report-received', async function(req, res) {
 });
 
 router.post('/start', async function(req, res) {
-  if(!req.query.code || !isValidEventCode(req.query.code) || !req.body.passwd) {
+  var code = normalizeEventCode(req.query.code);
+  if(!code || !req.body.passwd) {
     res.status(401).send({ status: 401, body: {} });
     return;
   }
-  var code = req.query.code.toUpperCase();
   var passwd = String(req.body.passwd);
   await runWithDatabase(req, res, async (db) => {
     const event = await findEventWithPassword(db, code, passwd);
@@ -725,11 +670,6 @@ function sendEmails(config, participants) {
 function shuffle(o){
   for(var j, x, i = o.length; i; j = Math.floor(Math.random() * i), x = o[--i], o[i] = o[j], o[j] = x);
   return o;
-}
-
-function validateEmail(email) {
-  var re = /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
-  return re.test(email);
 }
 
 module.exports = router;

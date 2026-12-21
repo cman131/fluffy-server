@@ -1,62 +1,76 @@
-const { isValidEmail } = require('./email-address');
 const { gifteeOf } = require('./assignments');
 const {
-  MISSING_FIELDS_MESSAGE,
+  NAME_MAX_LENGTH,
+  EMAIL_MAX_LENGTH,
+  DATE_TEXT_MAX_LENGTH,
   INVALID_EMAIL_MESSAGE,
-  trimmedText,
-  formValues,
+  isValidEmail,
+  validateFields,
+  echoFormValues,
   sameText
-} = require('./message-request');
+} = require('./validation');
 
 const NOT_SHIPPED_MESSAGE = 'Your gift has not yet shipped.';
+
+const SHIPPING_SPECS = {
+  recipient: { label: 'Recipient', required: true, maxLength: NAME_MAX_LENGTH },
+  email: { label: 'Email address', required: true, maxLength: EMAIL_MAX_LENGTH },
+  deliveryestimate: { label: 'Delivery estimate', maxLength: DATE_TEXT_MAX_LENGTH }
+};
+const RECEIPT_SPECS = {
+  email: { label: 'Email address', required: true, maxLength: EMAIL_MAX_LENGTH }
+};
 
 const SHIPPING_FIELDS = ['recipient', 'email', 'deliveryestimate'];
 const RECEIPT_FIELDS = ['email'];
 
-function failure(message) {
-  return { valid: false, message };
+function invalidEmail() {
+  return { valid: false, message: INVALID_EMAIL_MESSAGE };
 }
 
 // Validates a shipping report. Never throws; returns
 // { valid: true, details: { recipient, email, estimatedDeliveryDate? } } or { valid: false, message }.
 function validateShippingReport(input) {
-  const source = input || {};
-  const recipient = trimmedText(source.recipient);
-  const email = trimmedText(source.email);
-  if (!recipient || !email) {
-    return failure(MISSING_FIELDS_MESSAGE);
+  // The estimate is optional, so a malformed one is ignored rather than rejected.
+  const source = Object.assign({}, input);
+  if (typeof source.deliveryestimate !== 'string') {
+    delete source.deliveryestimate;
   }
+  const result = validateFields(source, SHIPPING_SPECS);
+  if (!result.valid) {
+    return result;
+  }
+  const { recipient, email, deliveryestimate } = result.details;
   if (!isValidEmail(email)) {
-    return failure(INVALID_EMAIL_MESSAGE);
+    return invalidEmail();
   }
   const details = { recipient, email };
-  const estimate = trimmedText(source.deliveryestimate);
-  if (estimate) {
-    details.estimatedDeliveryDate = estimate;
+  if (deliveryestimate) {
+    details.estimatedDeliveryDate = deliveryestimate;
   }
   return { valid: true, details };
 }
 
 // Validates a "gift received" report. Same result shape as above.
 function validateReceiptReport(input) {
-  const email = trimmedText((input || {}).email);
-  if (!email) {
-    return failure(MISSING_FIELDS_MESSAGE);
+  const result = validateFields(input, RECEIPT_SPECS);
+  if (!result.valid) {
+    return result;
   }
-  if (!isValidEmail(email)) {
-    return failure(INVALID_EMAIL_MESSAGE);
+  if (!isValidEmail(result.details.email)) {
+    return invalidEmail();
   }
-  return { valid: true, details: { email } };
+  return { valid: true, details: { email: result.details.email } };
 }
 
 // The submitted fields as strings, for prefilling a dialog after a failed report.
 // Only the form's own fields are copied; the event code is never included.
 function shippingFormValues(input) {
-  return formValues(input, SHIPPING_FIELDS);
+  return echoFormValues(input, SHIPPING_FIELDS);
 }
 
 function receiptFormValues(input) {
-  return formValues(input, RECEIPT_FIELDS);
+  return echoFormValues(input, RECEIPT_FIELDS);
 }
 
 // Finds the participant with this email in the event's assignments and the
