@@ -1,11 +1,23 @@
-const { findEventByCode, findEventWithPassword, updateEventDetails } = require('../../data/events');
+const {
+  findEventByCode,
+  findEventWithParticipants,
+  findEventWithPassword,
+  updateEventDetails,
+  eventExists,
+  createEvent,
+  saveAssignments
+} = require('../../data/events');
 
 function fakeDb({ matchedCount = 1, eventCount = 1, docs = [] } = {}) {
-  const calls = { find: [], updateOne: [], countDocuments: [] };
+  const calls = { find: [], updateOne: [], countDocuments: [], insertOne: [], collection: [] };
   const collection = {
     find: jest.fn((query) => {
       calls.find.push(query);
       return { toArray: () => Promise.resolve(docs) };
+    }),
+    insertOne: jest.fn((doc) => {
+      calls.insertOne.push(doc);
+      return Promise.resolve({});
     }),
     updateOne: jest.fn((filter, update) => {
       calls.updateOne.push({ filter, update });
@@ -16,7 +28,21 @@ function fakeDb({ matchedCount = 1, eventCount = 1, docs = [] } = {}) {
       return Promise.resolve(eventCount);
     })
   };
-  return { db: { collection: jest.fn(() => collection) }, calls };
+  const db = {
+    collection: jest.fn((name) => {
+      calls.collection.push(name);
+      return collection;
+    })
+  };
+  return { db, calls };
+}
+
+// A db whose events and participants collections return different documents.
+function fakeTwoCollectionDb({ events = [], participants = [] }) {
+  const docs = { events, participants };
+  return {
+    collection: (name) => ({ find: () => ({ toArray: () => Promise.resolve(docs[name]) }) })
+  };
 }
 
 describe('findEventByCode', () => {
@@ -81,5 +107,54 @@ describe('updateEventDetails', () => {
     const { db, calls } = fakeDb();
     await updateEventDetails(db, 'ABC', 'secret', { name: 'N', description: 'D', passwd: 'evil', code: 'X' });
     expect(calls.updateOne[0].update).toEqual({ $set: { name: 'N', description: 'D' } });
+  });
+});
+
+describe('findEventWithParticipants', () => {
+  it('returns the event with its participants', async () => {
+    const db = fakeTwoCollectionDb({ events: [{ code: 'ABC' }], participants: [{ name: 'Ann' }] });
+    expect(await findEventWithParticipants(db, 'ABC')).toEqual({
+      event: { code: 'ABC' },
+      participants: [{ name: 'Ann' }]
+    });
+  });
+
+  it('returns null when the event does not exist', async () => {
+    const db = fakeTwoCollectionDb({ events: [], participants: [{ name: 'Ann' }] });
+    expect(await findEventWithParticipants(db, 'ABC')).toBeNull();
+  });
+});
+
+describe('eventExists', () => {
+  it('is true when an event has the code', async () => {
+    const { db, calls } = fakeDb({ eventCount: 1 });
+    expect(await eventExists(db, 'ABC')).toBe(true);
+    expect(calls.collection).toEqual(['events']);
+    expect(calls.countDocuments).toEqual([{ code: 'ABC' }]);
+  });
+
+  it('is false when no event has the code', async () => {
+    const { db } = fakeDb({ eventCount: 0 });
+    expect(await eventExists(db, 'ABC')).toBe(false);
+  });
+});
+
+describe('createEvent', () => {
+  it('inserts the event document', async () => {
+    const { db, calls } = fakeDb();
+    await createEvent(db, { code: 'ABC', name: 'Party' });
+    expect(calls.collection).toEqual(['events']);
+    expect(calls.insertOne).toEqual([{ code: 'ABC', name: 'Party' }]);
+  });
+});
+
+describe('saveAssignments', () => {
+  it('stores the assignments on the event with this code', async () => {
+    const { db, calls } = fakeDb();
+    await saveAssignments(db, 'ABC', [{ name: 'Ann' }]);
+    expect(calls.updateOne).toEqual([{
+      filter: { code: 'ABC' },
+      update: { $set: { santaAssignments: [{ name: 'Ann' }] } }
+    }]);
   });
 });

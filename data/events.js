@@ -1,4 +1,5 @@
 const { EVENTS } = require('./database');
+const { listByCode } = require('./participants');
 
 // Returns the event with this code, or null.
 async function findEventByCode(db, code) {
@@ -33,8 +34,35 @@ async function updateEventDetails(db, code, passwd, details) {
   return count > 0 ? 'unauthorized' : 'not-found';
 }
 
+// Returns { event, participants } for this code, or null when there is no such event.
+async function findEventWithParticipants(db, code) {
+  const event = await findEventByCode(db, code);
+  if (!event) {
+    return null;
+  }
+  const participants = await listByCode(db, code);
+  return { event, participants };
+}
+
+async function eventExists(db, code) {
+  const count = await db.collection(EVENTS).countDocuments({ code: code });
+  return count > 0;
+}
+
+async function createEvent(db, event) {
+  await db.collection(EVENTS).insertOne(event);
+}
+
+async function saveAssignments(db, code, assignments) {
+  await db.collection(EVENTS).updateOne({ code: code }, { $set: { santaAssignments: assignments } });
+}
+
 module.exports = {
   findEventByCode,
+  findEventWithParticipants,
+  eventExists,
+  createEvent,
+  saveAssignments,
   findEventWithPassword,
   updateEventDetails
 };

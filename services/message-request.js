@@ -1,4 +1,5 @@
 const { isValidEmail } = require('./email-address');
+const { santaOf } = require('./assignments');
 
 const MISSING_FIELDS_MESSAGE = 'Missing required fields.';
 const INVALID_EMAIL_MESSAGE = 'Invalid email address.';
@@ -83,8 +84,7 @@ function findSantaMessageParties(assignments, email) {
   if (index < 0) {
     return null;
   }
-  const receiverIndex = index === 0 ? assignments.length - 1 : index - 1;
-  return { sender: assignments[index], receiver: assignments[receiverIndex] };
+  return { sender: assignments[index], receiver: santaOf(assignments, index) };
 }
 
 // Returns the participant with this name (ignoring case and surrounding
