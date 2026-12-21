@@ -33,9 +33,13 @@ describe('spouse picker markup', () => {
     expect(html).toMatch(/<p[^>]*id="spouse-status"[^>]*aria-live="polite"/);
   });
 
-  it.each(views)('wraps the choices in a fieldset with a legend in %s', (view, locals) => {
+  it.each(views)('offers the choices in a labelled select in %s', (view, locals) => {
     const html = render(view, locals);
-    expect(html).toMatch(/<fieldset[^>]*id="spouse-selection"[^>]*>\s*<legend>Who shouldn(&#39;|')t you be matched with\?<\/legend>/);
+    expect(html).toMatch(/<div[^>]*id="spouse-selection"[^>]*hidden[^>]*><label for="spouse-options">Who shouldn(&#39;|')t you be matched with\?<\/label><select[^>]*id="spouse-options"/);
+    expect(html).toMatch(/<select[^>]*class="[^"]*\bfield-select\b[^"]*"/);
+    expect(html).toMatch(/<select[^>]*name="spouse"/);
+    expect(html).not.toContain('<fieldset');
+    expect(html).not.toContain('type="radio"');
   });
 
   it.each(views)('explains the restriction without mentioning spouses in %s', (view, locals) => {
@@ -67,6 +71,8 @@ describe('spouse picker markup', () => {
     expect(html).toContain('aria-controls="edit-spouse-selection"');
     expect(html).toContain('aria-describedby="edit-spouse-help"');
     expect(html).toContain('id="edit-spouse-selection"');
+    expect(html).toContain('for="edit-spouse-options"');
+    expect(html).toContain('id="edit-spouse-options"');
     expect(html).not.toContain('id="spouse-');
   });
 
@@ -119,7 +125,7 @@ class FakeElement {
     this.hidden = false;
     this.disabled = false;
     this.value = '';
-    this.checked = false;
+    this.selected = false;
     this.type = '';
     this.name = '';
     this.className = '';
@@ -211,9 +217,9 @@ function buildPicker(document, { participantId, spouseId, code }) {
 
   const button = new FakeElement('button', document);
   const status = new FakeElement('p', document);
-  const fieldset = new FakeElement('fieldset', document);
+  const fieldset = new FakeElement('div', document);
   fieldset.hidden = true;
-  const options = new FakeElement('div', document);
+  const options = new FakeElement('select', document);
   fieldset.appendChild(options);
   const parts = {
     '.spouse-picker-button': button,
@@ -286,7 +292,7 @@ describe('spouse-picker.js behavior', () => {
     expect(dom.status.textContent).toMatch(/enter your event code/i);
   });
 
-  it('lists participants with a No one option without locking the code', async () => {
+  it('lists participants in a select with a No one option without locking the code', async () => {
     const dom = buildDom({});
     runScript(dom, jest.fn(() => okResponse(people)));
     dom.button.click();
@@ -294,9 +300,10 @@ describe('spouse-picker.js behavior', () => {
     expect(dom.codeEl.getAttribute('readonly')).toBeNull();
     expect(dom.fieldset.hidden).toBe(false);
     expect(dom.status.textContent).toBe('');
-    const radios = dom.options.findAll((el) => el.type === 'radio');
-    expect(radios.map((r) => r.value)).toEqual(['', 'a', 'b']);
-    expect(radios[0].checked).toBe(true);
+    const choices = dom.options.findAll((el) => el.tagName === 'option');
+    expect(choices.map((o) => o.value)).toEqual(['', 'a', 'b']);
+    expect(choices[0].selected).toBe(true);
+    expect(choices.filter((o) => o.selected)).toHaveLength(1);
   });
 
   it('clears the picker and tells the user when the code changes after loading', async () => {
@@ -364,7 +371,7 @@ describe('spouse-picker.js behavior', () => {
     await flush();
     dom.button.click();
     await flush();
-    expect(dom.options.findAll((el) => el.type === 'radio')).toHaveLength(3);
+    expect(dom.options.findAll((el) => el.tagName === 'option')).toHaveLength(3);
   });
 
   it('loads automatically for an existing spouse, preselects them and excludes the participant', async () => {
@@ -373,9 +380,9 @@ describe('spouse-picker.js behavior', () => {
     runScript(dom, fetchMock);
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const radios = dom.options.findAll((el) => el.type === 'radio');
-    expect(radios.map((r) => r.value)).toEqual(['', 'b']);
-    expect(radios.find((r) => r.checked).value).toBe('b');
+    const choices = dom.options.findAll((el) => el.tagName === 'option');
+    expect(choices.map((o) => o.value)).toEqual(['', 'b']);
+    expect(choices.find((o) => o.selected).value).toBe('b');
   });
 
   it('keeps the event code editable-state untouched when editing a participant', async () => {
@@ -395,13 +402,13 @@ describe('spouse-picker.js behavior', () => {
     expect(dom.fieldset.hidden).toBe(true);
   });
 
-  it('labels every radio with its participant name', async () => {
+  it('labels every option with its participant name', async () => {
     const dom = buildDom({});
     runScript(dom, jest.fn(() => okResponse(people)));
     dom.button.click();
     await flush();
-    const labels = dom.options.findAll((el) => el.tagName === 'label');
-    expect(labels.map((l) => l.textContent)).toEqual(['No one', 'Ann', 'Bob']);
+    const choices = dom.options.findAll((el) => el.tagName === 'option');
+    expect(choices.map((o) => o.textContent)).toEqual(['No one', 'Ann', 'Bob']);
   });
 
   it('does nothing when the picker is not inside a form with a code field', () => {
@@ -430,7 +437,7 @@ describe('spouse-picker.js behavior', () => {
       await flush();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith('/event-participants-list/TWO');
-      expect(dom.second.options.findAll((el) => el.type === 'radio')).toHaveLength(3);
+      expect(dom.second.options.findAll((el) => el.tagName === 'option')).toHaveLength(3);
       expect(dom.first.options.children).toHaveLength(0);
       expect(dom.first.fieldset.hidden).toBe(true);
     });
@@ -449,9 +456,9 @@ describe('spouse-picker.js behavior', () => {
       await flush();
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const radios = dom.options.findAll((el) => el.type === 'radio');
-      expect(radios.map((r) => r.value)).toEqual(['', 'b']);
-      expect(radios.find((r) => r.checked).value).toBe('b');
+      const choices = dom.options.findAll((el) => el.tagName === 'option');
+      expect(choices.map((o) => o.value)).toEqual(['', 'b']);
+      expect(choices.find((o) => o.selected).value).toBe('b');
     });
 
     it('clears the previous participant\'s choices when the new one has no spouse', async () => {
