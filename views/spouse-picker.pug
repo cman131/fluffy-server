@@ -1,9 +1,13 @@
-mixin spousePicker(participantId, spouseId)
+//- Pass a different idPrefix when the picker shares a page with another form so
+//- the ids used for aria relationships stay unique. The script finds its parts
+//- by class inside the picker, so it never depends on these ids.
+mixin spousePicker(participantId, spouseId, idPrefix)
+  - var prefix = idPrefix || 'spouse'
   div.spouse-picker(data-participant-id=participantId, data-spouse-id=spouseId)
-    button#lock-code-button(type='button', aria-controls='spouse-selection', aria-describedby='spouse-help') Don't match me with someone
-    p.field-hint#spouse-status(role='status', aria-live='polite')
-    p.field-hint#spouse-help Pick one person you shouldn't be assigned to or from.
-    fieldset#spouse-selection(hidden)
+    button.spouse-picker-button(id=prefix + '-button', type='button', aria-controls=prefix + '-selection', aria-describedby=prefix + '-help') Don't match me with someone
+    p.field-hint.spouse-picker-status(id=prefix + '-status', role='status', aria-live='polite')
+    p.field-hint(id=prefix + '-help') Pick one person you shouldn't be assigned to or from.
+    fieldset.spouse-picker-selection(id=prefix + '-selection', hidden)
       legend Who shouldn't you be matched with?
-      div#spouse-options
+      div.spouse-picker-options(id=prefix + '-options')
   script(src='/javascripts/spouse-picker.js', defer)

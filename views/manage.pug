@@ -1,5 +1,6 @@
 extends layout
 include form-fields
+include spouse-picker
 
 block head
   link(rel='stylesheet', href='/stylesheets/manage.css')
@@ -7,6 +8,9 @@ block head
 block content
   - var people = participants || []
   - var registrationPath = '/registration?code=' + encodeURIComponent(code)
+  //- A failed save re-renders this page with editParticipantForm (the participant dialog's values); any other failure belongs to the event dialog.
+  - var participantFailure = editParticipantForm ? failure : null
+  - var eventFailure = editParticipantForm ? null : failure
   if notice
     +banner('success', notice)
   div.center-block.manage
@@ -56,7 +60,8 @@ block content
           each val in people
             li.participant
               if !isStarted
-                a.icon-link(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), aria-label='Update ' + val.name)
+                //- Works as a plain link without JavaScript; edit-participant-dialog.js turns it into a button for the shared dialog.
+                a.icon-link(href='/update-registration?code=' + encodeURIComponent(code) + '&participant_id=' + encodeURIComponent(val._id), aria-label='Update ' + val.name, data-dialog-open='edit-participant-dialog', data-participant-id=String(val._id), data-participant-name=val.name, data-participant-spouse=val.spouse, data-participant-address=val.address, data-participant-interests=val.interests)
                   +icon('edit')
                   span Update
               else
@@ -96,11 +101,11 @@ block content
         noscript Editing event details requires JavaScript.
       - var formName = editForm ? editForm.name : name
       - var formDescription = editForm ? editForm.description : description
-      dialog#edit-event-dialog(aria-labelledby='edit-event-heading', data-reopen=(failure ? 'true' : undefined))
+      dialog#edit-event-dialog(aria-labelledby='edit-event-heading', data-reopen=(eventFailure ? 'true' : undefined))
         form(action='/edit-event?code=' + encodeURIComponent(code), method='post')
           h2#edit-event-heading Edit event details
-          if failure
-            +banner('failure', failure)
+          if eventFailure
+            +banner('failure', eventFailure)
           div.form-style-1
             div.form-row
               label(for='edit-name') Name
@@ -117,5 +122,40 @@ block content
             div.form-row.dialog-actions
               input(type='submit', value='Save changes')
               button(type='button', data-dialog-close) Cancel
+    if !isStarted
+      //- One shared dialog for every participant; edit-participant-dialog.js fills it from the clicked Update link.
+      - var pf = editParticipantForm || {}
+      dialog#edit-participant-dialog(aria-labelledby='edit-participant-heading', data-reopen=(participantFailure ? 'true' : undefined))
+        form(action='/update-registration', method='post')
+          h2#edit-participant-heading Edit participant
+          div(data-edit-participant-failure)
+            if participantFailure
+              +banner('failure', participantFailure)
+          input(type='hidden', name='code', value=code)
+          input(type='hidden', name='participant_id', value=pf.participant_id)
+          div.form-style-1
+            div.form-row
+              label(for='edit-participant-name') Name
+                +requiredMark()
+              input.field-long(name='name', type='text', id='edit-participant-name', value=pf.name, required=true, autocomplete='off')
+            div.form-row
+              +spousePicker(pf.participant_id, pf.spouse, 'edit-participant-spouse')
+            div.form-row
+              label(for='edit-participant-email') Email Address
+                +requiredMark()
+              p.field-hint#edit-participant-email-hint Enter the email address they registered with to confirm it's them.
+              input.field-long(name='email', type='email', id='edit-participant-email', value=pf.email, required=true, autocomplete='off', aria-describedby='edit-participant-email-hint')
+            div.form-row
+              label(for='edit-participant-address') Mailing Address
+                +requiredMark()
+              textarea.field-long.field-textarea(name='address', id='edit-participant-address', required=true, autocomplete='off') #{pf.address}
+            div.form-row
+              label(for='edit-participant-interests') Interests
+              textarea.field-long.field-textarea(name='interests', id='edit-participant-interests') #{pf.interests}
+            div.form-row.dialog-actions
+              input(type='submit', value='Save changes')
+              button(type='button', data-dialog-close) Cancel
+  if !isStarted
+    script(src='/javascripts/edit-participant-dialog.js', defer)
   script(src='/javascripts/edit-dialog.js', defer)
   script(src='/javascripts/copy-link.js', defer)

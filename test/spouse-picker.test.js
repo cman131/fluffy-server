@@ -47,7 +47,27 @@ describe('spouse picker markup', () => {
 
   it.each(views)('shows the status message right after the button in %s', (view, locals) => {
     const html = render(view, locals);
-    expect(html).toMatch(/id="lock-code-button"[^>]*>[^<]*<\/button><p[^>]*id="spouse-status"/);
+    expect(html).toMatch(/id="spouse-button"[^>]*>[^<]*<\/button><p[^>]*id="spouse-status"/);
+  });
+
+  it.each(views)('finds its parts by class so the script needs no global ids in %s', (view, locals) => {
+    const html = render(view, locals);
+    ['spouse-picker-button', 'spouse-picker-status', 'spouse-picker-selection', 'spouse-picker-options'].forEach((cls) => {
+      expect(html).toMatch(new RegExp('class="[^"]*\\b' + cls + '\\b'));
+    });
+    expect(html).not.toContain('id="lock-code-button"');
+  });
+
+  it('prefixes the aria ids when asked, so a second picker on a page stays unique', () => {
+    const html = pug.render(
+      'include spouse-picker\n+spousePicker("p1", "", "edit-spouse")',
+      { filename: path.join(ROOT, 'views', 'x.pug') }
+    );
+    expect(html).toContain('id="edit-spouse-button"');
+    expect(html).toContain('aria-controls="edit-spouse-selection"');
+    expect(html).toContain('aria-describedby="edit-spouse-help"');
+    expect(html).toContain('id="edit-spouse-selection"');
+    expect(html).not.toContain('id="spouse-');
   });
 
   it('passes the participant and spouse ids through data attributes', () => {
@@ -162,7 +182,7 @@ class FakeElement {
   }
 }
 
-function buildDom({ participantId, spouseId, code }) {
+function newDocument() {
   const document = { activeElement: null };
   document.createElement = (tag) => new FakeElement(tag, document);
   document.createTextNode = (text) => {
@@ -170,39 +190,49 @@ function buildDom({ participantId, spouseId, code }) {
     node.textContent = text;
     return node;
   };
+  document.querySelectorAll = () => [];
+  return document;
+}
 
-  const ids = {};
-  const make = (id, tag) => {
-    const el = new FakeElement(tag || 'div', document);
-    ids[id] = el;
-    return el;
-  };
-
-  const root = make('root');
+// One picker inside its own form, found by class like the real markup.
+function buildPicker(document, { participantId, spouseId, code }) {
+  const root = new FakeElement('div', document);
   if (participantId) {
     root.setAttribute('data-participant-id', participantId);
   }
   if (spouseId) {
     root.setAttribute('data-spouse-id', spouseId);
   }
-  const codeEl = make('code', 'input');
+  const codeEl = new FakeElement('input', document);
   codeEl.value = code === undefined ? 'abc 1' : code;
-  const button = make('lock-code-button', 'button');
-  const status = make('spouse-status', 'p');
-  const fieldset = make('spouse-selection', 'fieldset');
+  const form = new FakeElement('form', document);
+  form.querySelector = (selector) => (selector === '[name="code"]' ? codeEl : null);
+  root.closest = (selector) => (selector === 'form' ? form : null);
+
+  const button = new FakeElement('button', document);
+  const status = new FakeElement('p', document);
+  const fieldset = new FakeElement('fieldset', document);
   fieldset.hidden = true;
-  const options = make('spouse-options');
+  const options = new FakeElement('div', document);
   fieldset.appendChild(options);
-
-  document.querySelector = (selector) => {
-    if (selector === '.spouse-picker') {
-      return root;
-    }
-    return ids[selector.replace('#', '')] || null;
+  const parts = {
+    '.spouse-picker-button': button,
+    '.spouse-picker-status': status,
+    '.spouse-picker-selection': fieldset,
+    '.spouse-picker-options': options
   };
+  root.querySelector = (selector) => parts[selector] || null;
 
-  return { document, root, codeEl, button, status, fieldset, options };
+  return { root, form, codeEl, button, status, fieldset, options };
 }
+
+function buildDom(opts) {
+  const document = newDocument();
+  const picker = buildPicker(document, opts);
+  document.querySelectorAll = (selector) => (selector === '.spouse-picker' ? [picker.root] : []);
+  return Object.assign({ document }, picker);
+}
+
 
 function flush() {
   return new Promise((resolve) => setImmediate(resolve));
@@ -224,7 +254,7 @@ describe('spouse-picker.js behavior', () => {
 
   it('does nothing when the page has no spouse picker', () => {
     const dom = buildDom({});
-    dom.document.querySelector = () => null;
+    dom.document.querySelectorAll = () => [];
     const fetchMock = jest.fn();
     expect(() => runScript(dom, fetchMock)).not.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -372,5 +402,91 @@ describe('spouse-picker.js behavior', () => {
     await flush();
     const labels = dom.options.findAll((el) => el.tagName === 'label');
     expect(labels.map((l) => l.textContent)).toEqual(['No one', 'Ann', 'Bob']);
+  });
+
+  it('does nothing when the picker is not inside a form with a code field', () => {
+    const dom = buildDom({});
+    dom.root.closest = () => null;
+    const fetchMock = jest.fn();
+    expect(() => runScript(dom, fetchMock)).not.toThrow();
+    dom.button.click();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('with more than one picker on the page', () => {
+    function buildTwo() {
+      const document = newDocument();
+      const first = buildPicker(document, { code: 'ONE' });
+      const second = buildPicker(document, { code: 'TWO' });
+      document.querySelectorAll = (selector) => (selector === '.spouse-picker' ? [first.root, second.root] : []);
+      return { document, first, second };
+    }
+
+    it('wires each picker to its own button, code field and options', async () => {
+      const dom = buildTwo();
+      const fetchMock = jest.fn(() => okResponse(people));
+      runScript(dom, fetchMock);
+      dom.second.button.click();
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith('/event-participants-list/TWO');
+      expect(dom.second.options.findAll((el) => el.type === 'radio')).toHaveLength(3);
+      expect(dom.first.options.children).toHaveLength(0);
+      expect(dom.first.fieldset.hidden).toBe(true);
+    });
+  });
+
+  describe('when reset for another participant', () => {
+    it('reloads for the new participant and spouse', async () => {
+      const dom = buildDom({ code: 'ABC' });
+      const fetchMock = jest.fn(() => okResponse(people));
+      runScript(dom, fetchMock);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      dom.root.setAttribute('data-participant-id', 'a');
+      dom.root.setAttribute('data-spouse-id', 'b');
+      dom.root.emit('spouse-picker:reset');
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const radios = dom.options.findAll((el) => el.type === 'radio');
+      expect(radios.map((r) => r.value)).toEqual(['', 'b']);
+      expect(radios.find((r) => r.checked).value).toBe('b');
+    });
+
+    it('clears the previous participant\'s choices when the new one has no spouse', async () => {
+      const dom = buildDom({ participantId: 'a', spouseId: 'b', code: 'ABC' });
+      const fetchMock = jest.fn(() => okResponse(people));
+      runScript(dom, fetchMock);
+      await flush();
+      expect(dom.fieldset.hidden).toBe(false);
+
+      dom.root.setAttribute('data-participant-id', 'b');
+      dom.root.setAttribute('data-spouse-id', '');
+      dom.root.emit('spouse-picker:reset');
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(dom.fieldset.hidden).toBe(true);
+      expect(dom.options.children).toHaveLength(0);
+      expect(dom.status.textContent).toBe('');
+      expect(dom.button.disabled).toBe(false);
+    });
+
+    it('ignores a response that arrives after the reset', async () => {
+      const dom = buildDom({ participantId: 'a', spouseId: 'b', code: 'ABC' });
+      let release;
+      const fetchMock = jest.fn(() => new Promise((resolve) => {
+        release = () => resolve({ ok: true, json: () => Promise.resolve({ status: 200, items: people }) });
+      }));
+      runScript(dom, fetchMock);
+
+      dom.root.setAttribute('data-spouse-id', '');
+      dom.root.emit('spouse-picker:reset');
+      release();
+      await flush();
+
+      expect(dom.fieldset.hidden).toBe(true);
+      expect(dom.options.children).toHaveLength(0);
+    });
   });
 });
