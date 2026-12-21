@@ -112,7 +112,42 @@ describe('form semantics', () => {
     });
   });
 
-  describe.each(['message-participant', 'report-shipping'])('%s recipient radio group', (view) => {
+  describe('report-shipping recipient dropdown', () => {
+    const html = () => render('report-shipping', { participants, recipient: 'Bob' });
+    const select = () => findTag(html(), /<select[^>]*>/);
+
+    it('is a required select named recipient with a label', () => {
+      expect(select()).toContain('name="recipient"');
+      expect(select()).toContain('required');
+      expect(html()).toMatch(/<label for="recipient">/);
+      expect(select()).toContain('id="recipient"');
+    });
+
+    it('has a disabled empty placeholder and one option per participant', () => {
+      const options = html().match(/<option[^>]*>[^<]*<\/option>/g);
+      expect(options).toHaveLength(participants.length + 1);
+      expect(options[0]).toContain('value=""');
+      expect(options[0]).toContain('disabled');
+    });
+
+    it('keeps the preselected recipient', () => {
+      const options = html().match(/<option[^>]*>[^<]*<\/option>/g);
+      expect(options[2]).toContain('selected');
+      expect(options[1]).not.toContain('selected');
+      expect(options[0]).not.toContain('selected');
+    });
+
+    it('selects the placeholder when no recipient is preselected', () => {
+      const out = render('report-shipping', { participants });
+      expect(out.match(/<option[^>]*>[^<]*<\/option>/g)[0]).toContain('selected');
+    });
+
+    it('renders no radio inputs', () => {
+      expect(html()).not.toContain('type="radio"');
+    });
+  });
+
+  describe.each(['message-participant'])('%s recipient radio group', (view) => {
     const html = () => render(view, { participants, recipient: 'Bob' });
 
     it('is wrapped in a fieldset with a legend', () => {

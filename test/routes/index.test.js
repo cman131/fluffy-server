@@ -752,7 +752,7 @@ describe('routes/index', () => {
       expect(res.status).toBe(400);
       const dialog = dialogOf(res.text, 'report-shipping-dialog');
       expect(dialog).toContain('Invalid email address.');
-      expect(dialog).toMatch(/value="Bob"[^>]*checked/);
+      expect(dialog).toMatch(/<option[^>]*value="Bob"[^>]*selected/);
     });
 
     it('responds 400 for an invalid event code without connecting', async () => {

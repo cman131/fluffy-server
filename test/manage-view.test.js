@@ -608,11 +608,14 @@ describe('GET /manage view', () => {
       expect(received).toContain('data-dialog-open="report-received-dialog"');
     });
 
-    it('posts the shipping form with a hidden code, recipient radios, a required email and an optional estimate', async () => {
+    it('posts the shipping form with a hidden code, recipient dropdown, a required email and an optional estimate', async () => {
       const dialog = dialogHtml((await load()).text, 'report-shipping-dialog');
       expect(dialog).toMatch(/<form action="\/report-shipping" method="post">/);
       expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
-      expect(dialog).toMatch(/<input[^>]*type="radio"[^>]*name="recipient"[^>]*value="Pat Doe"[^>]*required/);
+      expect(dialog).toMatch(/<select[^>]*name="recipient"[^>]*required/);
+      expect(dialog).toMatch(/<option[^>]*value=""[^>]*disabled/);
+      expect(dialog).toMatch(/<option[^>]*value="Pat Doe"/);
+      expect(dialog).not.toMatch(/type="radio"/);
       expect(dialog).toContain('value="Sam &lt;b&gt;Roe&lt;/b&gt;"');
       expect(dialog).not.toContain('<b>Roe</b>');
       expect(dialog).toMatch(/<input(?=[^>]*type="email")(?=[^>]*name="email")[^>]*\srequired/);
@@ -675,8 +678,8 @@ describe('GET /manage view', () => {
         expect(dialog).toContain('Invalid email address.');
         expect(dialog).toContain('value="typed@x.com"');
         expect(dialog).toContain('value="2026-12-24"');
-        expect(dialog).toMatch(/value="Pat Doe"[^>]*checked/);
-        expect(dialog).not.toMatch(/value="Sam[^>]*checked/);
+        expect(dialog).toMatch(/<option[^>]*value="Pat Doe"[^>]*selected/);
+        expect(dialog).not.toMatch(/<option[^>]*value="Sam[^>]*selected/);
       });
 
       it('reopens the received dialog with the banner and the typed email', () => {
