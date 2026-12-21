@@ -85,4 +85,26 @@ describe('POST /start', () => {
     expect(messages[1].text).toContain('Ann');
     expect(update).not.toHaveBeenCalled();
   });
+
+  it('reshuffles and includes late joiners when the reset checkbox is submitted', async () => {
+    const assignments = [
+      { name: 'Ann', email: 'ann@example.com', address: '1 Main St' },
+      { name: 'Bob', email: 'bob@example.com', address: '2 Main St' }
+    ];
+    const { update } = mockDatabase({
+      event: { code: 'ABC', name: 'Party', passwd: 'pw', santaAssignments: assignments },
+      participants: [
+        { _id: 'a', name: 'Ann', email: 'ann@example.com', address: '1 Main St' },
+        { _id: 'b', name: 'Bob', email: 'bob@example.com', address: '2 Main St' },
+        { _id: 'c', name: 'Cat', email: 'cat@example.com', address: '3 Main St' }
+      ]
+    });
+
+    // A browser posts an unchecked-value-less checkbox as "on" in the form body.
+    await request(app).post('/start?code=ABC').type('form').send({ passwd: 'pw', hardreset: 'on' });
+
+    const messages = mailer.sendMails.mock.calls[0][1];
+    expect(messages.map((m) => m.to.email).sort()).toEqual(['ann@example.com', 'bob@example.com', 'cat@example.com']);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
 });

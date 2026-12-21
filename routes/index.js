@@ -759,7 +759,9 @@ router.post('/start', async function(req, res) {
       res.status(401).send({ status: 401, body: {} });
       return;
     }
-    await initiateEvent(db, event, config, code, req.query.hardreset == 'true');
+    // The checkbox in manage.pug posts `hardreset=on` in the body; `?hardreset=true` is kept for direct links.
+    const hardReset = req.body.hardreset === 'on' || req.body.hardreset === 'true' || req.query.hardreset === 'true';
+    await initiateEvent(db, event, config, code, hardReset);
     res.redirect('/manage?code=' + code);
   });
 });
