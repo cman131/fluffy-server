@@ -22,7 +22,6 @@ const {
   findEventWithParticipants,
   findEventWithPassword,
   updateEventDetails,
-  eventExists,
   createEvent,
   saveAssignments
 } = require('../data/events');
@@ -105,11 +104,10 @@ router.post('/createevent', async function(req, res) {
   }
 
   await runWithDatabase(req, res, async (db) => {
-    if (await eventExists(db, event.code)) {
+    if (await createEvent(db, event) === 'duplicate') {
       renderFormFailure(res, 'create', { status: 409, message: CODE_TAKEN_MESSAGE, values: form });
       return;
     }
-    await createEvent(db, event);
     console.log('Successfully created: ' + event.name);
     res.redirect('/manage?iscreation=true&code=' + event.code);
   });
@@ -465,11 +463,10 @@ router.post('/register', async function(req, res) {
       fail(EVENT_STARTED_MESSAGE, 400);
       return;
     }
-    if (await participantsRepo.findByEmail(db, participant.code, participant.email)) {
+    if (await participantsRepo.insert(db, participant) === 'duplicate') {
       fail(ALREADY_REGISTERED_MESSAGE, 409);
       return;
     }
-    await participantsRepo.insert(db, participant);
     console.log('Successfully added: ' + participant.name);
     res.redirect('/manage?isaddition=true&code=' + participant.code);
   });

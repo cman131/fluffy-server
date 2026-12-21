@@ -1,4 +1,4 @@
-const { PARTICIPANTS, toObjectId } = require('./database');
+const { PARTICIPANTS, toObjectId, isDuplicateKeyError } = require('./database');
 const { sameText } = require('../services/validation');
 
 // Every query is scoped by event code so one event can never touch another's participants.
@@ -24,8 +24,18 @@ async function findByEmail(db, code, email) {
   return participants.find((participant) => sameText(participant.email, email)) || null;
 }
 
+// Inserts the participant. Resolves to 'created', or 'duplicate' when the unique
+// (code, email) index rejects it, so a double-submit never adds a second row.
 async function insert(db, participant) {
-  await db.collection(PARTICIPANTS).insertOne(participant);
+  try {
+    await db.collection(PARTICIPANTS).insertOne(participant);
+    return 'created';
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      return 'duplicate';
+    }
+    throw err;
+  }
 }
 
 async function updateDetails(db, code, id, details) {

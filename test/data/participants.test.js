@@ -88,10 +88,23 @@ describe('findByEmail', () => {
 });
 
 describe('insert', () => {
-  it('inserts the participant document', async () => {
+  it('inserts the participant document and reports it created', async () => {
     const { db, calls } = fakeDb();
-    await insert(db, { name: 'Ann', code: 'ABC' });
+    const outcome = await insert(db, { name: 'Ann', code: 'ABC' });
+    expect(outcome).toBe('created');
     expect(calls.insertOne).toEqual([{ name: 'Ann', code: 'ABC' }]);
+  });
+
+  it('reports a duplicate when the unique email index rejects the insert', async () => {
+    const { db } = fakeDb();
+    db.collection().insertOne.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    expect(await insert(db, { name: 'Ann', code: 'ABC' })).toBe('duplicate');
+  });
+
+  it('rethrows any other insert failure', async () => {
+    const { db } = fakeDb();
+    db.collection().insertOne.mockRejectedValue(new Error('network down'));
+    await expect(insert(db, { name: 'Ann', code: 'ABC' })).rejects.toThrow('network down');
   });
 });
 
