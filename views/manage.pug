@@ -8,9 +8,13 @@ block head
 block content
   - var people = participants || []
   - var registrationPath = '/registration?code=' + encodeURIComponent(code)
-  //- A failed save re-renders this page with editParticipantForm (the participant dialog's values); any other failure belongs to the event dialog.
+  //- A failed save or send re-renders this page with the form values of the dialog it came from (editParticipantForm, messageSantaForm or messageParticipantForm); any other failure belongs to the event dialog.
   - var participantFailure = editParticipantForm ? failure : null
-  - var eventFailure = editParticipantForm ? null : failure
+  - var santaMessageFailure = messageSantaForm ? failure : null
+  - var participantMessageFailure = messageParticipantForm ? failure : null
+  - var eventFailure = (editParticipantForm || messageSantaForm || messageParticipantForm) ? null : failure
+  //- A failed message on an event that has not started still needs its dialog so the failure can be shown.
+  - var showMessageDialogs = isStarted || messageSantaForm || messageParticipantForm
   if notice
     +banner('success', notice)
   div.center-block.manage
@@ -43,7 +47,8 @@ block content
         h2#active-actions-heading Active Event Actions
         ul.action-list
           li
-            a.icon-link(href='/message-santa?code=' + encodeURIComponent(code), aria-label='Message your Santa')
+            //- Works as a plain link without JavaScript; message-dialog.js turns it into a trigger for the shared dialog.
+            a.icon-link(href='/message-santa?code=' + encodeURIComponent(code), aria-label='Message your Santa', data-dialog-open='message-santa-dialog')
               +icon('mail')
               span Message your Santa
           li
@@ -65,7 +70,7 @@ block content
                   +icon('edit')
                   span Update
               else
-                a.icon-link(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), aria-label='Message ' + val.name)
+                a.icon-link(href='/message-participant?code=' + encodeURIComponent(code) + '&recipient=' + encodeURIComponent(val.name), aria-label='Message ' + val.name, data-dialog-open='message-participant-dialog', data-recipient=val.name)
                   +icon('mail')
                   span Message
               span.participant-name #{val.name}
@@ -155,7 +160,50 @@ block content
             div.form-row.dialog-actions
               input(type='submit', value='Save changes')
               button(type='button', data-dialog-close) Cancel
+    if showMessageDialogs
+      //- One shared dialog per action; message-dialog.js points the participant one at whoever's Message link was clicked.
+      - var sf = messageSantaForm || {}
+      dialog#message-santa-dialog(aria-labelledby='message-santa-heading', data-reopen=(santaMessageFailure ? 'true' : undefined))
+        form(action='/message-santa', method='post')
+          h2#message-santa-heading Message your Santa
+          div(data-message-failure)
+            if santaMessageFailure
+              +banner('failure', santaMessageFailure)
+          input(type='hidden', name='code', value=code)
+          div.form-style-1
+            div.form-row
+              label(for='message-santa-email') Your email address
+                +requiredMark()
+              input.field-long(name='email', type='email', id='message-santa-email', value=sf.email, required=true, autocomplete='email')
+            div.form-row
+              label(for='message-santa-body') Message
+                +requiredMark()
+              textarea.field-long.field-textarea(name='messagebody', id='message-santa-body', required=true, placeholder='The message you want to send') #{sf.messagebody}
+            div.form-row.dialog-actions
+              input(type='submit', value='Send message')
+              button(type='button', data-dialog-close) Cancel
+      - var pm = messageParticipantForm || {}
+      dialog#message-participant-dialog(aria-labelledby='message-participant-heading', data-reopen=(participantMessageFailure ? 'true' : undefined))
+        form(action='/message-participant', method='post')
+          h2#message-participant-heading Message a participant
+          div(data-message-failure)
+            if participantMessageFailure
+              +banner('failure', participantMessageFailure)
+          input(type='hidden', name='code', value=code)
+          input(type='hidden', name='recipient', value=pm.recipient)
+          p.message-recipient
+            | To: #[strong(data-message-recipient) #{pm.recipient}]
+          div.form-style-1
+            div.form-row
+              label(for='message-participant-body') Message
+                +requiredMark()
+              textarea.field-long.field-textarea(name='messagebody', id='message-participant-body', required=true, placeholder='The message you want to send. Recommended to sign as santa.') #{pm.messagebody}
+            div.form-row.dialog-actions
+              input(type='submit', value='Send message')
+              button(type='button', data-dialog-close) Cancel
   if !isStarted
     script(src='/javascripts/edit-participant-dialog.js', defer)
+  if showMessageDialogs
+    script(src='/javascripts/message-dialog.js', defer)
   script(src='/javascripts/edit-dialog.js', defer)
   script(src='/javascripts/copy-link.js', defer)

@@ -1,4 +1,4 @@
-const EMAIL_PATTERN = /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
+const { isValidEmail } = require('./email-address');
 const FORM_FIELDS = ['participant_id', 'name', 'email', 'address', 'interests', 'spouse'];
 
 function failure(message) {
@@ -25,7 +25,7 @@ function validateParticipantUpdate(input) {
   if (!allText || !name || !email || !address) {
     return failure('Missing required fields.');
   }
-  if (!EMAIL_PATTERN.test(email)) {
+  if (!isValidEmail(email)) {
     return failure('Invalid email address.');
   }
   return {
