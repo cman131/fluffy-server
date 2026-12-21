@@ -39,6 +39,15 @@ const {
   findSantaMessageParties,
   findParticipantByName
 } = require('../services/message-request');
+const {
+  NOT_SHIPPED_MESSAGE,
+  validateShippingReport,
+  validateReceiptReport,
+  shippingFormValues,
+  receiptFormValues,
+  findShippingParties,
+  notSantaMessage
+} = require('../services/report-request');
 
 const config = loadConfig();
 const EDIT_PASSWORD_FAILURE = 'Incorrect event password. Your changes were not saved.';
@@ -523,95 +532,57 @@ router.post('/register', async function(req, res) {
   });
 });
 
+// Failures re-render the manage page with the shipping dialog reopened, so the
+// email and delivery estimate are never put in a URL.
 router.post('/report-shipping', async function(req, res) {
-  console.log(req.body);
-  // Ensure we have required params
-  if(!req.body.email || !req.body.recipient || !req.body.code) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/report-shipping?failure=true&message=Missing required fields.'+
-     '&recipient='+encodeURIComponent(req.body.recipient || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&deliveryestimate='+encodeURIComponent(req.body.deliveryestimate || ''));
-    return;
-  } else if(!validateEmail(req.body.email.trim())) {
-    console.log('Not added. Invalid email address.');
-    res.redirect('/report-shipping?failure=true&message=Invalid email address.'+
-     '&recipient='+encodeURIComponent(req.body.recipient || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&deliveryestimate='+encodeURIComponent(req.body.deliveryestimate || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
-     '&recipient='+encodeURIComponent(req.body.recipient || '')+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || '')+
-     '&deliveryestimate='+encodeURIComponent(req.body.deliveryestimate || ''));
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-
-  var temp = {
-    recipient: req.body.recipient,
-    email: req.body.email.trim(),
-    code: req.body.code.toUpperCase()
-  };
-  if(req.body.deliveryestimate) {
-    temp.estimatedDeliveryDate = req.body.deliveryestimate;
-  }
-
+  const validation = validateShippingReport(body);
+  // Prefill values for re-rendering the dialog; never includes the event code.
+  const reportShippingForm = shippingFormValues(body);
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    const event = await findEventByCode(db, temp.code);
-    if(!event) {
-      res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
-       '&recipient='+encodeURIComponent(temp.recipient || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-       '&code='+encodeURIComponent(temp.code || ''));
+    const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, reportShippingForm: reportShippingForm }, status);
+    const event = await findEventByCode(db, code);
+    if (!event) {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
       return;
     }
-    if (!event.santaAssignments) {
-      res.redirect('/report-shipping?failure=true&message=This event has not started yet.'+
-       '&recipient='+encodeURIComponent(temp.recipient || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-       '&code='+encodeURIComponent(temp.code || ''));
+    if (!validation.valid) {
+      await fail(validation.message, 400);
       return;
     }
-    const filteredParticipants = event.santaAssignments.filter(participant => participant.email.trim().toUpperCase() === temp.email.trim().toUpperCase());
-    if (filteredParticipants.length <= 0) {
-      res.redirect('/report-shipping?failure=true&message=Email unrecognized.'+
-       '&recipient='+encodeURIComponent(temp.recipient || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-       '&code='+encodeURIComponent(temp.code || ''));
+    if (!isEventStarted(event)) {
+      await fail(NOT_STARTED_MESSAGE, 400);
       return;
     }
-    const sendingParticipant = filteredParticipants[0];
-    const receivingParticipant = gifteeOf(event.santaAssignments, event.santaAssignments.indexOf(sendingParticipant));
-    if (receivingParticipant.name.trim().toUpperCase() !== temp.recipient.trim().toUpperCase()) {
-      res.redirect('/report-shipping?failure=true&message=You are not '+temp.recipient.trim()+'\'s santa.'+
-       '&recipient='+encodeURIComponent(temp.recipient || '')+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&deliveryestimate='+encodeURIComponent(temp.estimatedDeliveryDate || '')+
-       '&code='+encodeURIComponent(temp.code || ''));
+    const details = validation.details;
+    const parties = findShippingParties(event.santaAssignments, details.email);
+    if (!parties) {
+      await fail(UNRECOGNIZED_EMAIL_MESSAGE, 401);
+      return;
+    }
+    const receiver = parties.receiver;
+    if (receiver.name.trim().toUpperCase() !== details.recipient.toUpperCase()) {
+      await fail(notSantaMessage(details.recipient), 403);
       return;
     }
 
-    await participantsRepo.markShipped(db, temp.code, receivingParticipant._id, temp.estimatedDeliveryDate);
-    console.log('Successfully shipped: ' + temp.recipient);
+    await participantsRepo.markShipped(db, code, receiver._id, details.estimatedDeliveryDate);
+    console.log('Successfully shipped: ' + receiver.name);
 
-    const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
+    const additionalInfo = details.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${details.estimatedDeliveryDate}.` : '';
     const message = `Your secret santa package has been shipped! Keep an eye out for it. ${additionalInfo}`;
     try {
-      const footer = emailNotes.buildReceivedNote(siteUrl.resolveSiteBaseUrl({ config }), temp.code);
-      sendCustomEmail(config, temp.code, receivingParticipant, message, undefined, footer);
+      const footer = emailNotes.buildReceivedNote(siteUrl.resolveSiteBaseUrl({ config }), code);
+      sendCustomEmail(config, code, receiver, message, undefined, footer);
     } catch (noteErr) {
       console.log('email not sent: ' + noteErr.message);
     }
-    res.redirect('/manage?isshipped=true&code='+temp.code);
+    res.redirect('/manage?isshipped=true&code=' + code);
   });
 });
 
@@ -627,54 +598,37 @@ router.get('/report-received', function(req, res, next) {
 });
 
 router.post('/report-received', async function(req, res) {
-  console.log(req.body);
-  // Ensure we have required params
-  if(!req.body.email || !req.body.code) {
-    console.log('Not added. Missing parameters.');
-    res.redirect('/report-received?failure=true&message=Missing required fields.'+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!validateEmail(req.body.email.trim())) {
-    console.log('Not added. Invalid email address.');
-    res.redirect('/report-received?failure=true&message=Invalid email address.'+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
-    return;
-  } else if(!isValidEventCode(req.body.code)) {
-    console.log('Not added. Invalid Code.');
-    res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
-     '&email='+encodeURIComponent(req.body.email || '')+
-     '&code='+encodeURIComponent(req.body.code || ''));
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!isValidEventCode(code)) {
+    res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-
-  var temp = {
-    email: req.body.email.trim(),
-    code: req.body.code.toUpperCase()
-  };
-
+  const validation = validateReceiptReport(body);
+  const reportReceivedForm = receiptFormValues(body);
   await runWithDatabase(req, res, async (db) => {
-    console.log("successfully connected to the database");
-    if(!await eventExists(db, temp.code)) {
-      res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
-       '&email='+encodeURIComponent(temp.email || '')+
-       '&code='+encodeURIComponent(temp.code || ''));
+    const fail = (message, status) => renderManageFailure(res, db, code, { failure: message, reportReceivedForm: reportReceivedForm }, status);
+    const event = await findEventByCode(db, code);
+    if (!event) {
+      res.status(404).render('choose', {title: 'Choose Event', failure: true});
       return;
     }
-    const person = await participantsRepo.findByEmail(db, temp.code, temp.email);
+    if (!validation.valid) {
+      await fail(validation.message, 400);
+      return;
+    }
+    const person = await participantsRepo.findByEmail(db, code, validation.details.email);
     if (!person) {
-      console.log('Not added. Unrecognized.');
-      res.redirect('/report-received?failure=true&message=Email unrecognized.&code='+temp.code+'&email='+temp.email);
-      return;
-    } else if (!person.giftShipped) {
-      console.log('Not added. Not yet shipped.');
-      res.redirect('/report-received?failure=true&message=Your gift has not yet shipped.&code='+temp.code+'&email='+temp.email);
+      await fail(UNRECOGNIZED_EMAIL_MESSAGE, 401);
       return;
     }
-    await participantsRepo.markReceived(db, temp.code, person._id);
-    console.log('Successfully received gift: ' + temp.email);
-    res.redirect('/manage?isreceived=true&code='+temp.code);
+    if (!person.giftShipped) {
+      await fail(NOT_SHIPPED_MESSAGE, 400);
+      return;
+    }
+    await participantsRepo.markReceived(db, code, person._id);
+    console.log('Successfully received gift for: ' + person.name);
+    res.redirect('/manage?isreceived=true&code=' + code);
   });
 });
 

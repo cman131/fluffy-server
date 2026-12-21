@@ -570,6 +570,167 @@ describe('GET /manage view', () => {
     });
   });
 
+  describe('report dialogs', () => {
+    const path = require('path');
+    const pug = require('pug');
+    const people = [
+      { _id: 'p1', name: 'Pat Doe' },
+      { _id: 'p2', name: 'Sam <b>Roe</b>' }
+    ];
+    const load = async (event) => {
+      mockDatabase({
+        event: event || { code: 'ABC', name: 'Office Party', santaAssignments: [{}] },
+        participants: people
+      });
+      return request(app).get('/manage').query({ code: 'abc' });
+    };
+    const render = (locals) => pug.renderFile(path.join(__dirname, '..', 'views', 'manage.pug'), Object.assign({
+      title: 'T', code: 'ABC', name: 'Old', isStarted: true, participants: people
+    }, locals));
+    const dialogHtml = (html, id) => {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    };
+
+    it('renders one shared dialog for each report however many participants there are', async () => {
+      const res = await load();
+      expect(res.text.match(/<dialog id="report-shipping-dialog"/g)).toHaveLength(1);
+      expect(res.text.match(/<dialog id="report-received-dialog"/g)).toHaveLength(1);
+      expect(res.text).toMatch(/<dialog[^>]*id="report-shipping-dialog"[^>]*aria-labelledby="report-shipping-heading"/);
+      expect(res.text).toMatch(/<dialog[^>]*id="report-received-dialog"[^>]*aria-labelledby="report-received-heading"/);
+    });
+
+    it('keeps both report links as plain links that open their dialogs', async () => {
+      const res = await load();
+      const shipping = res.text.match(/<a [^>]*href="\/report-shipping\?code=ABC"[^>]*>/)[0];
+      const received = res.text.match(/<a [^>]*href="\/report-received\?code=ABC"[^>]*>/)[0];
+      expect(shipping).toContain('data-dialog-open="report-shipping-dialog"');
+      expect(received).toContain('data-dialog-open="report-received-dialog"');
+    });
+
+    it('posts the shipping form with a hidden code, recipient radios, a required email and an optional estimate', async () => {
+      const dialog = dialogHtml((await load()).text, 'report-shipping-dialog');
+      expect(dialog).toMatch(/<form action="\/report-shipping" method="post">/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+      expect(dialog).toMatch(/<input[^>]*type="radio"[^>]*name="recipient"[^>]*value="Pat Doe"[^>]*required/);
+      expect(dialog).toContain('value="Sam &lt;b&gt;Roe&lt;/b&gt;"');
+      expect(dialog).not.toContain('<b>Roe</b>');
+      expect(dialog).toMatch(/<input(?=[^>]*type="email")(?=[^>]*name="email")[^>]*\srequired/);
+      expect(dialog).toMatch(/<input(?=[^>]*type="date")(?=[^>]*name="deliveryestimate")/);
+      expect(dialog).not.toMatch(/<input(?=[^>]*name="deliveryestimate")[^>]*\srequired/);
+      expect(dialog).toMatch(/<input[^>]*type="submit"[^>]*value="Report shipping"/);
+      expect(dialog).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+    });
+
+    it('posts the received form with a hidden code and a required email', async () => {
+      const dialog = dialogHtml((await load()).text, 'report-received-dialog');
+      expect(dialog).toMatch(/<form action="\/report-received" method="post">/);
+      expect(dialog).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value="ABC"/);
+      expect(dialog).toMatch(/<input(?=[^>]*type="email")(?=[^>]*name="email")[^>]*\srequired/);
+      expect(dialog).toMatch(/<button[^>]*data-dialog-close[^>]*>Cancel<\/button>/);
+    });
+
+    it('uses ids that do not collide with each other or the other forms', async () => {
+      const res = await load();
+      const ids = res.text.match(/\sid="[^"]+"/g);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('loads the fill script before the generic dialog script', async () => {
+      const res = await load();
+      const fill = res.text.indexOf('/javascripts/report-dialog.js');
+      const generic = res.text.indexOf('/javascripts/edit-dialog.js');
+      expect(fill).toBeGreaterThan(-1);
+      expect(fill).toBeLessThan(generic);
+      expect(res.text).toMatch(/<script[^>]*src="\/javascripts\/report-dialog\.js"[^>]*defer/);
+    });
+
+    it('does not reopen on a normal load or show a stale banner', async () => {
+      const res = await load();
+      expect(res.text).not.toContain('data-reopen');
+      expect(res.text).not.toContain('role="alert"');
+    });
+
+    it('is not rendered, and its script not loaded, before the event has started', async () => {
+      const res = await load({ code: 'ABC', name: 'Office Party' });
+      expect(res.text).not.toContain('report-shipping-dialog');
+      expect(res.text).not.toContain('report-received-dialog');
+      expect(res.text).not.toContain('report-dialog.js');
+    });
+
+    describe('after a failed report', () => {
+      const shippingFailed = () => render({
+        failure: 'Invalid email address.',
+        reportShippingForm: { recipient: 'Pat Doe', email: 'typed@x.com', deliveryestimate: '2026-12-24' }
+      });
+      const receivedFailed = () => render({
+        failure: 'Email unrecognized.',
+        reportReceivedForm: { email: 'typed@x.com' }
+      });
+
+      it('reopens the shipping dialog with the banner and what was typed', () => {
+        const dialog = dialogHtml(shippingFailed(), 'report-shipping-dialog');
+        expect(dialog).toContain('data-reopen="true"');
+        expect(dialog).toContain('role="alert"');
+        expect(dialog).toContain('Invalid email address.');
+        expect(dialog).toContain('value="typed@x.com"');
+        expect(dialog).toContain('value="2026-12-24"');
+        expect(dialog).toMatch(/value="Pat Doe"[^>]*checked/);
+        expect(dialog).not.toMatch(/value="Sam[^>]*checked/);
+      });
+
+      it('reopens the received dialog with the banner and the typed email', () => {
+        const dialog = dialogHtml(receivedFailed(), 'report-received-dialog');
+        expect(dialog).toContain('data-reopen="true"');
+        expect(dialog).toContain('Email unrecognized.');
+        expect(dialog).toContain('value="typed@x.com"');
+      });
+
+      it('reopens only the dialog that failed', () => {
+        const shipping = shippingFailed();
+        ['report-received-dialog', 'message-santa-dialog', 'message-participant-dialog', 'edit-event-dialog'].forEach((id) => {
+          expect(dialogHtml(shipping, id)).not.toContain('data-reopen');
+          expect(dialogHtml(shipping, id)).not.toContain('Invalid email address.');
+        });
+        const received = receivedFailed();
+        ['report-shipping-dialog', 'message-santa-dialog', 'message-participant-dialog', 'edit-event-dialog'].forEach((id) => {
+          expect(dialogHtml(received, id)).not.toContain('data-reopen');
+          expect(dialogHtml(received, id)).not.toContain('Email unrecognized.');
+        });
+      });
+
+      it('does not reopen a report dialog for an event-details or message failure', () => {
+        const eventFailed = render({ failure: 'Incorrect event password.', editForm: { name: 'x', description: '' } });
+        expect(dialogHtml(eventFailed, 'report-shipping-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(eventFailed, 'report-received-dialog')).not.toContain('data-reopen');
+        const messageFailed = render({ failure: 'Nope.', messageSantaForm: { email: 'a@b.com', messagebody: 'x' } });
+        expect(dialogHtml(messageFailed, 'report-shipping-dialog')).not.toContain('data-reopen');
+        expect(dialogHtml(messageFailed, 'report-received-dialog')).not.toContain('data-reopen');
+      });
+
+      it('renders the dialog for a failure on an event that has not started', () => {
+        const html = render({
+          isStarted: false,
+          failure: 'This event has not started yet.',
+          reportShippingForm: { recipient: 'Pat Doe', email: 'a@b.com', deliveryestimate: '' }
+        });
+        expect(dialogHtml(html, 'report-shipping-dialog')).toContain('This event has not started yet.');
+        expect(html).toContain('/javascripts/report-dialog.js');
+      });
+
+      it('escapes typed values', () => {
+        const html = render({
+          failure: 'x',
+          reportShippingForm: { recipient: '"><u>r</u>', email: '"><b>x</b>', deliveryestimate: '<i>d</i>' },
+          reportReceivedForm: { email: '<s>m</s>' }
+        });
+        ['<b>x</b>', '<i>d</i>', '<u>r</u>', '<s>m</s>'].forEach((raw) => {
+          expect(html).not.toContain(raw);
+        });
+      });
+    });
+  });
+
   describe('view rendering', () => {
     const path = require('path');
     const pug = require('pug');

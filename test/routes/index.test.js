@@ -700,30 +700,209 @@ describe('routes/index', () => {
       { _id: 'a', name: 'Ann', email: 'ann@x.com' },
       { _id: 'b', name: 'Bob', email: 'bob@x.com' }
     ];
+    const startedEvent = { code: 'ABC', name: 'Party', santaAssignments: santas };
+    const body = { email: 'ann@x.com', recipient: 'Bob', deliveryestimate: '2026-12-24', code: 'abc' };
+    const post = (payload) => request(app).post('/report-shipping').type('form').send(payload);
+    const connectStarted = () => connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: santas } });
+
+    function dialogOf(html, id) {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    }
 
     it('marks the giftee shipped, emails them, and redirects', async () => {
-      const { calls } = connectSucceeds({ events: { docs: [{ code: 'ABC', santaAssignments: santas }] } });
-      const res = await request(app)
-        .post('/report-shipping')
-        .type('form')
-        .send({ email: 'ann@x.com', recipient: 'Bob', code: 'abc' });
+      const { calls } = connectStarted();
+      const res = await post(body);
       expect(res.status).toBe(302);
       expect(res.headers.location).toBe('/manage?isshipped=true&code=ABC');
       expect(calls.updateOne[0].filter).toEqual({ _id: 'b', code: 'ABC' });
       expect(calls.updateOne[0].update.$set.giftShipped).toBe(true);
+      expect(calls.updateOne[0].update.$set.estimatedDeliveryDate).toBe('2026-12-24');
       expect(mockSendMails).toHaveBeenCalledTimes(1);
+      expect(mockSendMails.mock.calls[0][1][0].text).toContain('2026-12-24');
     });
 
-    it('closes the client when the sender is not the recipient\'s santa', async () => {
-      const { client, calls } = connectSucceeds({ events: { docs: [{ code: 'ABC', santaAssignments: santas }] } });
-      const res = await request(app)
-        .post('/report-shipping')
-        .type('form')
-        .send({ email: 'ann@x.com', recipient: 'Ann', code: 'abc' });
+    it('accepts a report without a delivery estimate', async () => {
+      const { calls } = connectStarted();
+      const res = await post({ ...body, deliveryestimate: '' });
       expect(res.status).toBe(302);
-      expect(decodeURIComponent(res.headers.location)).toContain('You are not Ann');
+      expect(calls.updateOne[0].update.$set.estimatedDeliveryDate).toBeUndefined();
+    });
+
+    it('re-renders the manage page with the shipping dialog open when a field is missing', async () => {
+      connectStarted();
+      const res = await post({ ...body, recipient: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      const dialog = dialogOf(res.text, 'report-shipping-dialog');
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('Missing required fields.');
+      expect(dialog).toContain('value="ann@x.com"');
+      expect(dialog).toContain('value="2026-12-24"');
+      expect(res.text).not.toMatch(/<dialog id="report-received-dialog"[^>]*data-reopen/);
+      expect(res.text).not.toMatch(/<dialog id="edit-event-dialog"[^>]*data-reopen/);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('reports an invalid email with status 400 and keeps the chosen recipient', async () => {
+      connectStarted();
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      const dialog = dialogOf(res.text, 'report-shipping-dialog');
+      expect(dialog).toContain('Invalid email address.');
+      expect(dialog).toMatch(/value="Bob"[^>]*checked/);
+    });
+
+    it('responds 400 for an invalid event code without connecting', async () => {
+      const res = await post({ ...body, code: '<x>' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('reports that the event has not started in the dialog with status 400', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC', name: 'Party' }] }, participants: { docs: santas } });
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(dialogOf(res.text, 'report-shipping-dialog')).toContain('This event has not started yet.');
+    });
+
+    it('reports an unrecognized email with status 401 and changes nothing', async () => {
+      const { calls } = connectStarted();
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.status).toBe(401);
+      expect(dialogOf(res.text, 'report-shipping-dialog')).toContain('Email unrecognized.');
       expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('closes the client and reports when the sender is not the recipient\'s santa', async () => {
+      const { client, calls } = connectStarted();
+      const res = await post({ ...body, recipient: 'Ann' });
+      expect(res.status).toBe(403);
+      expect(dialogOf(res.text, 'report-shipping-dialog')).toContain('You are not Ann\'s santa.');
+      expect(calls.updateOne).toHaveLength(0);
+      expect(mockSendMails).not.toHaveBeenCalled();
       expect(client.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('never puts the email or estimate in a redirect query string', async () => {
+      connectStarted();
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.headers.location || '').not.toContain('zed');
+      expect(res.headers.location || '').not.toContain('2026');
+    });
+
+    it('does not log the request body', async () => {
+      connectStarted();
+      await post(body);
+      const logged = logSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('ann@x.com');
+    });
+
+    it('does not echo object-valued body fields back into the page', async () => {
+      connectStarted();
+      const res = await request(app).post('/report-shipping').send({ ...body, email: { $ne: '' } });
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('[object Object]');
+    });
+  });
+
+  describe('POST /report-received', () => {
+    const people = [
+      { _id: 'a', name: 'Ann', email: 'ann@x.com', code: 'ABC', giftShipped: true },
+      { _id: 'b', name: 'Bob', email: 'bob@x.com', code: 'ABC' }
+    ];
+    const startedEvent = { code: 'ABC', name: 'Party', santaAssignments: people };
+    const body = { email: 'ann@x.com', code: 'abc' };
+    const post = (payload) => request(app).post('/report-received').type('form').send(payload);
+    const connectStarted = () => connectSucceeds({ events: { docs: [startedEvent] }, participants: { docs: people } });
+
+    function dialogOf(html, id) {
+      const start = html.indexOf('<dialog id="' + id + '"');
+      return html.slice(start, html.indexOf('</dialog>', start));
+    }
+
+    it('marks the sender received and redirects to the manage page', async () => {
+      const { calls } = connectStarted();
+      const res = await post({ ...body, email: ' ANN@x.com ' });
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/manage?isreceived=true&code=ABC');
+      expect(calls.updateOne[0].filter).toEqual({ _id: 'a', giftShipped: true, code: 'ABC' });
+    });
+
+    it('re-renders the manage page with the received dialog open when the email is missing', async () => {
+      connectStarted();
+      const res = await post({ ...body, email: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      const dialog = dialogOf(res.text, 'report-received-dialog');
+      expect(dialog).toContain('data-reopen="true"');
+      expect(dialog).toContain('Missing required fields.');
+      expect(res.text).not.toMatch(/<dialog id="report-shipping-dialog"[^>]*data-reopen/);
+      expect(res.text).not.toMatch(/<dialog id="edit-event-dialog"[^>]*data-reopen/);
+    });
+
+    it('reports an invalid email with status 400 and keeps what was typed', async () => {
+      connectStarted();
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      const dialog = dialogOf(res.text, 'report-received-dialog');
+      expect(dialog).toContain('Invalid email address.');
+      expect(dialog).toContain('value="nope"');
+    });
+
+    it('responds 400 for an invalid event code without connecting', async () => {
+      const res = await post({ ...body, code: '<x>' });
+      expect(res.status).toBe(400);
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] }, participants: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+    });
+
+    it('reports an unrecognized email with status 401 and changes nothing', async () => {
+      const { calls } = connectStarted();
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.status).toBe(401);
+      expect(dialogOf(res.text, 'report-received-dialog')).toContain('Email unrecognized.');
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('reports a gift that has not shipped with status 400', async () => {
+      const { calls } = connectStarted();
+      const res = await post({ ...body, email: 'bob@x.com' });
+      expect(res.status).toBe(400);
+      expect(dialogOf(res.text, 'report-received-dialog')).toContain('Your gift has not yet shipped.');
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('never puts the email in a redirect query string', async () => {
+      connectStarted();
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.headers.location || '').not.toContain('zed');
+    });
+
+    it('does not log the request body', async () => {
+      connectStarted();
+      await post(body);
+      const logged = logSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('ann@x.com');
+    });
+
+    it('does not echo object-valued body fields back into the page', async () => {
+      connectStarted();
+      const res = await request(app).post('/report-received').send({ ...body, email: { $ne: '' } });
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('[object Object]');
     });
   });
 
@@ -927,7 +1106,7 @@ describe('routes/index', () => {
 
     it('POST /report-received updates with updateOne', async () => {
       const { calls } = connectSucceeds({
-        events: { count: 1 },
+        events: { docs: [{ code: 'ABC' }] },
         participants: { docs: [{ _id: PARTICIPANT_ID, email: 'a@b.com', giftShipped: true }] }
       });
       const res = await request(app)
