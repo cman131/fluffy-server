@@ -13,8 +13,18 @@ const { sendServerError } = require('../services/server-error');
 const { noticeFromQuery } = require('../services/manage-notice');
 const { summarizeProgress } = require('../services/event-progress');
 const { loadConfig } = require('../services/app-config');
-const { EVENTS, PARTICIPANTS, withDatabase, toObjectId } = require('../data/database');
-const { findEventByCode, findEventWithPassword, updateEventDetails } = require('../data/events');
+const { withDatabase, toObjectId } = require('../data/database');
+const {
+  findEventByCode,
+  findEventWithParticipants,
+  findEventWithPassword,
+  updateEventDetails,
+  eventExists,
+  createEvent,
+  saveAssignments
+} = require('../data/events');
+const participantsRepo = require('../data/participants');
+const { gifteeOf, hasAdjacentSpouses } = require('../services/assignments');
 const { validateEventDetails } = require('../services/event-details');
 const { isEventStarted, EVENT_STARTED_MESSAGE } = require('../services/event-state');
 const { validateParticipantUpdate, participantFormValues } = require('../services/participant-update');
@@ -94,9 +104,7 @@ router.post('/createevent', async function(req, res) {
 
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
-    var dbeve = db.collection(EVENTS);
-    const count = await dbeve.countDocuments({code: temp.code});
-    if(count > 0) {
+    if(await eventExists(db, temp.code)) {
       res.redirect('/create?failure=true&message=Event code already taken.'+
        '&name='+encodeURIComponent(req.body.name || '')+
        '&code='+encodeURIComponent(req.body.code || '')+
@@ -104,7 +112,7 @@ router.post('/createevent', async function(req, res) {
        '&description='+encodeURIComponent(req.body.description || ''));
       return;
     }
-    await dbeve.insertOne(temp);
+    await createEvent(db, temp);
     console.log('Successfully created: ' + temp.name);
     res.redirect('/manage?iscreation=true&code='+temp.code);
   });
@@ -196,7 +204,7 @@ router.post('/message-participant', async function(req, res) {
       await fail(validation.message, 400);
       return;
     }
-    const participants = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+    const participants = await participantsRepo.listByCode(db, code);
     const recipient = findParticipantByName(participants, validation.details.recipient);
     if (!recipient) {
       await fail(UNRECOGNIZED_RECIPIENT_MESSAGE, 404);
@@ -215,12 +223,12 @@ async function getParticipants(code, req, res) {
   }
   let docs = null;
   await runWithDatabase(req, res, async (db) => {
-    const events = await db.collection(EVENTS).find({code: code}).toArray();
-    if(events.length <= 0) {
+    const found = await findEventWithParticipants(db, code);
+    if(!found) {
       res.status(404).send({status: 404});
       return;
     }
-    docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+    docs = found.participants;
   });
   return docs;
 }
@@ -278,24 +286,22 @@ router.get('/update-registration', async function(req, res, next) {
     return;
   }
   await runWithDatabase(req, res, async (db) => {
-    const events = await db.collection(EVENTS).find({code: code}).toArray();
-    if(events.length <= 0) {
+    const event = await findEventByCode(db, code);
+    if(!event) {
       res.status(404).send({ status: 404 });
       return;
     }
-    else if (isEventStarted(events[0])) {
+    else if (isEventStarted(event)) {
       res.status(400).send({ status: 400, message: EVENT_STARTED_MESSAGE });
       return;
     }
-    const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
-    const participants = docs.filter(par => par._id == participantId);
-    if (participants.length <= 0) {
+    const participant = await participantsRepo.findById(db, code, participantId);
+    if (!participant) {
       res.status(404).send({ status: 404 });
       return;
     }
-    const participant = participants[0];
     res.render('update-registration', {
-      title: events[0].name + ' - Update Registration',
+      title: event.name + ' - Update Registration',
       code: code,
       participant_id: participant._id,
       name: req.query.name || participant.name,
@@ -316,8 +322,7 @@ router.post('/update-registration', async function(req, res) {
     res.status(400).render('choose', {title: 'Choose Event', failure: true});
     return;
   }
-  const participantObjectId = toObjectId(body.participant_id);
-  if (!participantObjectId) {
+  if (!toObjectId(body.participant_id)) {
     res.status(400).send({ status: 400, message: 'Invalid participant id.' });
     return;
   }
@@ -339,14 +344,13 @@ router.post('/update-registration', async function(req, res) {
       await renderManageFailure(res, db, code, { failure: validation.message, editParticipantForm: editParticipantForm }, 400);
       return;
     }
-    const participants = db.collection(PARTICIPANTS);
-    const results = await participants.find({_id: participantObjectId, code: code}).toArray();
-    if (results.length <= 0 || results[0].email.toUpperCase() !== validation.details.email.toUpperCase()) {
+    const participant = await participantsRepo.findById(db, code, body.participant_id);
+    if (!participant || participant.email.toUpperCase() !== validation.details.email.toUpperCase()) {
       console.log('Participant not recognized.');
       await renderManageFailure(res, db, code, { failure: UNRECOGNIZED_PARTICIPANT_FAILURE, editParticipantForm: editParticipantForm }, 401);
       return;
     }
-    await participants.updateOne({ _id: results[0]._id, code: code }, {$set: validation.details});
+    await participantsRepo.updateDetails(db, code, participant._id, validation.details);
     console.log('Successfully updated: ' + validation.details.name);
     res.redirect('/manage?isupdated=true&code=' + code);
   });
@@ -370,19 +374,19 @@ router.get('/manage', async function(req, res, next) {
 // (notice, failure, editForm, message*Form) and `status` overrides the response code, e.g.
 // when re-rendering after a failed edit.
 async function renderManage(res, db, code, extras = {}, status = 200) {
-  const events = await db.collection(EVENTS).find({code: code}).toArray();
-  if(events.length <= 0) {
+  const found = await findEventWithParticipants(db, code);
+  if(!found) {
     return false;
   }
-  const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+  const { event, participants } = found;
   res.status(status).render('manage', Object.assign({
-    title: events[0].name + ' - Secret Santa Event',
-    participants: docs,
-    progress: summarizeProgress(docs),
+    title: event.name + ' - Secret Santa Event',
+    participants: participants,
+    progress: summarizeProgress(participants),
     code: code,
-    description: events[0].description,
-    name: events[0].name,
-    isStarted: !!events[0].santaAssignments
+    description: event.description,
+    name: event.name,
+    isStarted: !!event.santaAssignments
   }, extras));
   return true;
 }
@@ -483,7 +487,6 @@ router.post('/register', async function(req, res) {
 
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
-    var dbpar = db.collection(PARTICIPANTS);
     const event = await findEventByCode(db, temp.code);
     if(!event) {
       res.redirect('/registration?failure=true&message=Unrecognized event code.'+
@@ -504,9 +507,7 @@ router.post('/register', async function(req, res) {
        '&interests='+encodeURIComponent(temp.interests || ''));
       return;
     }
-    const results = await dbpar.find({code: temp.code}).toArray();
-    const person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
-    if(person) {
+    if(await participantsRepo.findByEmail(db, temp.code, temp.email)) {
       console.log('Not added. Already in db.');
       res.redirect('/registration?failure=true&message=Already registered.'+
        '&name='+encodeURIComponent(temp.name || '')+
@@ -516,7 +517,7 @@ router.post('/register', async function(req, res) {
        '&interests='+encodeURIComponent(temp.interests || ''));
       return;
     }
-    await dbpar.insertOne(temp);
+    await participantsRepo.insert(db, temp);
     console.log('Successfully added: ' + temp.name);
     res.redirect('/manage?isaddition=true&code='+temp.code);
   });
@@ -562,10 +563,8 @@ router.post('/report-shipping', async function(req, res) {
 
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
-    var dbpar = db.collection(PARTICIPANTS);
-    var dbeve = db.collection(EVENTS);
-    const events = await dbeve.find({code: temp.code}).toArray();
-    if(!events || events.length <= 0) {
+    const event = await findEventByCode(db, temp.code);
+    if(!event) {
       res.redirect('/report-shipping?failure=true&message=Unrecognized event code.'+
        '&recipient='+encodeURIComponent(temp.recipient || '')+
        '&email='+encodeURIComponent(temp.email || '')+
@@ -573,7 +572,6 @@ router.post('/report-shipping', async function(req, res) {
        '&code='+encodeURIComponent(temp.code || ''));
       return;
     }
-    const event = events[0];
     if (!event.santaAssignments) {
       res.redirect('/report-shipping?failure=true&message=This event has not started yet.'+
        '&recipient='+encodeURIComponent(temp.recipient || '')+
@@ -592,9 +590,7 @@ router.post('/report-shipping', async function(req, res) {
       return;
     }
     const sendingParticipant = filteredParticipants[0];
-    let recipientIndex = event.santaAssignments.indexOf(sendingParticipant) + 1;
-    recipientIndex = recipientIndex >= event.santaAssignments.length ? 0 : recipientIndex;
-    const receivingParticipant = event.santaAssignments[recipientIndex];
+    const receivingParticipant = gifteeOf(event.santaAssignments, event.santaAssignments.indexOf(sendingParticipant));
     if (receivingParticipant.name.trim().toUpperCase() !== temp.recipient.trim().toUpperCase()) {
       res.redirect('/report-shipping?failure=true&message=You are not '+temp.recipient.trim()+'\'s santa.'+
        '&recipient='+encodeURIComponent(temp.recipient || '')+
@@ -604,12 +600,7 @@ router.post('/report-shipping', async function(req, res) {
       return;
     }
 
-    const updateBody = {
-      giftShipped: true,
-      estimatedDeliveryDate: temp.estimatedDeliveryDate
-    };
-    console.log(updateBody)
-    await dbpar.updateOne({_id: receivingParticipant._id, code: temp.code}, { $set: updateBody });
+    await participantsRepo.markShipped(db, temp.code, receivingParticipant._id, temp.estimatedDeliveryDate);
     console.log('Successfully shipped: ' + temp.recipient);
 
     const additionalInfo = temp.estimatedDeliveryDate ? `\nThe estimated delivery info is: ${temp.estimatedDeliveryDate}.` : '';
@@ -665,17 +656,13 @@ router.post('/report-received', async function(req, res) {
 
   await runWithDatabase(req, res, async (db) => {
     console.log("successfully connected to the database");
-    var dbpar = db.collection(PARTICIPANTS);
-    var dbeve = db.collection(EVENTS);
-    const count = await dbeve.countDocuments({code: temp.code});
-    if(count <= 0) {
+    if(!await eventExists(db, temp.code)) {
       res.redirect('/report-received?failure=true&message=Unrecognized event code.'+
        '&email='+encodeURIComponent(temp.email || '')+
        '&code='+encodeURIComponent(temp.code || ''));
       return;
     }
-    const results = await dbpar.find({code: temp.code}).toArray();
-    var person = results.find(p => p.email.toUpperCase() == temp.email.toUpperCase());
+    const person = await participantsRepo.findByEmail(db, temp.code, temp.email);
     if (!person) {
       console.log('Not added. Unrecognized.');
       res.redirect('/report-received?failure=true&message=Email unrecognized.&code='+temp.code+'&email='+temp.email);
@@ -685,7 +672,7 @@ router.post('/report-received', async function(req, res) {
       res.redirect('/report-received?failure=true&message=Your gift has not yet shipped.&code='+temp.code+'&email='+temp.email);
       return;
     }
-    await dbpar.updateOne({ _id: person._id, giftShipped: true, code: temp.code }, { $set: { giftReceived: true } });
+    await participantsRepo.markReceived(db, temp.code, person._id);
     console.log('Successfully received gift: ' + temp.email);
     res.redirect('/manage?isreceived=true&code='+temp.code);
   });
@@ -716,7 +703,7 @@ async function initiateEvent(db, event, config, code, hardReset = false) {
     sendEmails(config, event.santaAssignments);
     return;
   }
-  const docs = await db.collection(PARTICIPANTS).find({code: code}).toArray();
+  const docs = await participantsRepo.listByCode(db, code);
   var participants = customize(shuffle(docs));
   let attempts = 0;
   const attemptLimit = 400;
@@ -733,11 +720,7 @@ async function initiateEvent(db, event, config, code, hardReset = false) {
 
   sendEmails(config, participants);
 
-  await db.collection(EVENTS).updateOne({ code: event.code }, {
-    $set: {
-      santaAssignments: participants
-    }
-  });
+  await saveAssignments(db, event.code, participants);
   console.log('Successfully updated: ' + event.name);
 }
 
@@ -747,18 +730,7 @@ function customize(participants) {
 }
 
 function hasValidPairings(participants) {
-  for (let i = 0; i < participants.length; i++) {
-    const participant = participants[i];
-
-    let nextIndex = i + 1;
-    nextIndex = nextIndex >= participants.length ? 0 : nextIndex;
-
-    const nextParticipant = participants[nextIndex];
-    if (nextParticipant.spouse == participant._id || nextParticipant._id == participant.spouse) {
-      return false;
-    }
-  }
-  return true;
+  return !hasAdjacentSpouses(participants);
 }
 
 function sendCustomEmail(config, eventCode, recipient, message, recipientName = undefined, additionalNote = undefined) {
@@ -782,7 +754,7 @@ function sendCustomEmail(config, eventCode, recipient, message, recipientName = 
 
 function sendEmails(config, participants) {
   const messages = participants.map((santa, i) => {
-    const recipient = i + 1 >= participants.length ? participants[0] : participants[i + 1];
+    const recipient = gifteeOf(participants, i);
     return {
       text: 'You will be getting a gift for: ' + recipient.name + '. Merry Christmas!' +
         '\n\nTheir mailing address information is: \n' + recipient.address +
