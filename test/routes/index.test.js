@@ -427,8 +427,8 @@ describe('routes/index', () => {
         .post('/register')
         .type('form')
         .send({ email: 'a@b.com', name: 'A', address: '1 St', code: '<script>abc' });
-      expect(res.status).toBe(302);
-      expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Registration failed: Unrecognized event code.');
       expect(MongoClient.connect).not.toHaveBeenCalled();
     });
   });
@@ -720,8 +720,8 @@ describe('routes/index', () => {
         .post('/report-shipping')
         .type('form')
         .send({ email: 'ann@x.com', recipient: 'Ann', code: 'abc' });
-      expect(res.status).toBe(302);
-      expect(decodeURIComponent(res.headers.location)).toContain('You are not Ann');
+      expect(res.status).toBe(403);
+      expect(res.text).toContain('You are not Ann');
       expect(calls.updateOne).toHaveLength(0);
       expect(client.close).toHaveBeenCalledTimes(1);
     });
@@ -784,16 +784,17 @@ describe('routes/index', () => {
       it('rejects a started event without inserting', async () => {
         const { calls } = connectSucceeds({ events: { docs: [STARTED_EVENT] }, participants: { docs: [] } });
         const res = await request(app).post('/register').type('form').send(registerBody);
-        expect(res.status).toBe(302);
-        expect(decodeURIComponent(res.headers.location)).toContain('/registration?failure=true&message=' + STARTED_MESSAGE);
+        expect(res.status).toBe(400);
+        expect(res.text).toContain(STARTED_MESSAGE);
         expect(calls.insertOne).toHaveLength(0);
       });
 
-      it('keeps the form fields but nothing secret in the redirect', async () => {
+      it('keeps the form fields but nothing secret on the page', async () => {
         connectSucceeds({ events: { docs: [{ ...STARTED_EVENT, passwd: 'hunter2' }] }, participants: { docs: [] } });
         const res = await request(app).post('/register').type('form').send(registerBody);
-        expect(res.headers.location).not.toContain('hunter2');
-        expect(res.headers.location).not.toContain('passwd');
+        expect(res.headers.location).toBeUndefined();
+        expect(res.text).toContain('value="A"');
+        expect(res.text).not.toContain('hunter2');
       });
 
       it('closes the client when it rejects a started event', async () => {
@@ -812,7 +813,8 @@ describe('routes/index', () => {
       it('still reports an unknown event as unrecognized', async () => {
         const { calls } = connectSucceeds({ events: { docs: [] } });
         const res = await request(app).post('/register').type('form').send(registerBody);
-        expect(decodeURIComponent(res.headers.location)).toContain('message=Unrecognized event code.');
+        expect(res.status).toBe(404);
+        expect(res.text).toContain('Registration failed: Unrecognized event code.');
         expect(calls.insertOne).toHaveLength(0);
       });
     });
@@ -884,6 +886,310 @@ describe('routes/index', () => {
       const res = await request(app).post('/createevent').type('form').send({ code: 'abc', name: 'P', passwd: 'x' });
       expect(res.status).toBe(500);
       expect(client.close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('POST /createevent failures', () => {
+    const body = { code: 'abc', name: 'Party', passwd: 'hunter2', description: 'Cookies' };
+    const post = (fields) => request(app).post('/createevent').type('form').send(fields);
+
+    it('re-renders the form with 400 and keeps what was typed when a field is missing', async () => {
+      const res = await post({ ...body, name: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain('Event could not be created: Missing required fields.');
+      expect(res.text).toContain('value="abc"');
+      expect(res.text).toContain('Cookies');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a missing field', { ...body, name: '' }],
+      ['an invalid code', { ...body, code: '<script>' }],
+      ['a name that is too long', { ...body, name: 'x'.repeat(101) }]
+    ])('never puts the password on the page for %s', async (label, fields) => {
+      const res = await post(fields);
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('hunter2');
+    });
+
+    it('reports an invalid event code', async () => {
+      const res = await post({ ...body, code: 'a b' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Event could not be created: Invalid event code.');
+    });
+
+    it('responds 400 instead of hanging when a field is repeated', async () => {
+      const res = await request(app)
+        .post('/createevent')
+        .type('form')
+        .send('name=a&name=b&code=abc&passwd=hunter2');
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Missing required fields.');
+    });
+
+    it('responds 409 without creating anything when the code is taken', async () => {
+      const { calls } = connectSucceeds({ events: { count: 1 } });
+      const res = await post(body);
+      expect(res.status).toBe(409);
+      expect(res.text).toContain('Event code already taken.');
+      expect(res.text).not.toContain('hunter2');
+      expect(calls.insertOne).toHaveLength(0);
+    });
+
+    it('stores the password as typed and the code upper-cased', async () => {
+      const { calls } = connectSucceeds({ events: { count: 0 } });
+      await post({ ...body, passwd: ' pass word ' });
+      expect(calls.insertOne[0].doc).toMatchObject({ code: 'ABC', name: 'Party', passwd: ' pass word ', description: 'Cookies' });
+    });
+  });
+
+  describe('POST /register failures', () => {
+    const body = { email: 'ann@x.com', name: 'Ann', address: '1 Main St', code: 'abc', interests: 'Tea' };
+    const post = (fields) => request(app).post('/register').type('form').send(fields);
+
+    it('re-renders the form with 400 and keeps what was typed when a field is missing', async () => {
+      const res = await post({ ...body, address: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain('Registration failed: Missing required fields.');
+      expect(res.text).toContain('value="Ann"');
+      expect(res.text).toContain('Tea');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('reports an invalid email address without connecting', async () => {
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Registration failed: Invalid email address.');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 instead of hanging when the email is repeated', async () => {
+      const res = await request(app)
+        .post('/register')
+        .type('form')
+        .send('email=a%40x.com&email=b%40x.com&name=Ann&address=1+St&code=abc');
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Missing required fields.');
+    });
+
+    it('does not store or render an object-valued field', async () => {
+      const res = await request(app)
+        .post('/register')
+        .type('form')
+        .send('name[$ne]=x&email=a%40x.com&address=1+St&code=abc');
+      expect(res.status).toBe(400);
+      expect(res.text).not.toContain('[object Object]');
+    });
+
+    it('rejects an address that is too long without connecting', async () => {
+      const res = await post({ ...body, address: 'x'.repeat(501) });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Mailing address must be 500 characters or fewer.');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 409 without inserting when the email is already registered', async () => {
+      const { calls } = connectSucceeds({
+        events: { docs: [{ code: 'ABC' }] },
+        participants: { docs: [{ _id: 'p1', email: ' ANN@x.com ' }] }
+      });
+      const res = await post(body);
+      expect(res.status).toBe(409);
+      expect(res.text).toContain('Already registered.');
+      expect(calls.insertOne).toHaveLength(0);
+    });
+
+    it('stores the trimmed details under the upper-cased code', async () => {
+      const { calls } = connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: [] } });
+      await post({ ...body, name: ' Ann ', email: ' ann@x.com ' });
+      expect(calls.insertOne[0].doc).toMatchObject({
+        name: 'Ann', email: 'ann@x.com', address: '1 Main St', code: 'ABC', interests: 'Tea'
+      });
+    });
+  });
+
+  describe('POST /report-shipping failures', () => {
+    const santas = [
+      { _id: 'a', name: 'Ann', email: 'ann@x.com' },
+      { _id: 'b', name: 'Bob', email: 'bob@x.com' }
+    ];
+    const body = { email: 'ann@x.com', recipient: 'Bob', code: 'abc', deliveryestimate: '2026-12-24' };
+    const post = (fields) => request(app).post('/report-shipping').type('form').send(fields);
+    const startedEvent = () => connectSucceeds({
+      events: { docs: [{ code: 'ABC', santaAssignments: santas }] },
+      participants: { docs: santas }
+    });
+
+    it('answers an invalid event code with the chooser and without connecting', async () => {
+      const res = await post({ ...body, code: '<b>' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('re-renders the form with the recipients and what was typed when a field is missing', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: santas } });
+      const res = await post({ ...body, email: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain('Shipping could not be reported: Missing required fields.');
+      expect(res.text).toContain('value="Ann"');
+      expect(res.text).toMatch(/value="Bob"[^>]*checked/);
+      expect(res.text).toContain('2026-12-24');
+    });
+
+    it('responds 400 instead of hanging when the recipient is repeated', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: santas } });
+      const res = await request(app)
+        .post('/report-shipping')
+        .type('form')
+        .send('email=ann%40x.com&recipient=Bob&recipient=Cat&code=abc');
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Missing required fields.');
+    });
+
+    it('reports an invalid email address in the form', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: santas } });
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Invalid email address.');
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { docs: [] } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+    });
+
+    it('reports an event that has not started with status 400', async () => {
+      connectSucceeds({ events: { docs: [{ code: 'ABC' }] }, participants: { docs: santas } });
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('This event has not started yet.');
+    });
+
+    it('reports an unrecognized email with status 401 and sends nothing', async () => {
+      const { calls } = startedEvent();
+      const res = await post({ ...body, email: 'zed@x.com' });
+      expect(res.status).toBe(401);
+      expect(res.text).toContain('Email unrecognized.');
+      expect(calls.updateOne).toHaveLength(0);
+      expect(mockSendMails).not.toHaveBeenCalled();
+    });
+
+    it('does not log the request body', async () => {
+      startedEvent();
+      await post(body);
+      const logged = logSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('ann@x.com');
+      expect(logged).not.toContain('[object Object]');
+    });
+  });
+
+  describe('POST /report-received failures', () => {
+    const body = { email: 'ann@x.com', code: 'abc' };
+    const post = (fields) => request(app).post('/report-received').type('form').send(fields);
+
+    it('re-renders the form with 400 and keeps what was typed when the email is missing', async () => {
+      const res = await post({ ...body, email: '' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain('Gift receipt could not be reported: Missing required fields.');
+      expect(res.text).toContain('value="abc"');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('reports an invalid email address without connecting', async () => {
+      const res = await post({ ...body, email: 'nope' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Invalid email address.');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('reports an invalid event code without connecting', async () => {
+      const res = await post({ ...body, code: '<b>' });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Unrecognized event code.');
+      expect(MongoClient.connect).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 instead of hanging when the email is repeated', async () => {
+      const res = await request(app)
+        .post('/report-received')
+        .type('form')
+        .send('email=a%40x.com&email=b%40x.com&code=abc');
+      expect(res.status).toBe(400);
+    });
+
+    it('responds 404 when the event does not exist', async () => {
+      connectSucceeds({ events: { count: 0 } });
+      const res = await post(body);
+      expect(res.status).toBe(404);
+      expect(res.text).toContain('Unrecognized event code.');
+    });
+
+    it('reports an unrecognized email with status 401 and never puts it in a URL', async () => {
+      connectSucceeds({ events: { count: 1 }, participants: { docs: [] } });
+      const res = await post({ ...body, email: 'zed&x=1@x.com' });
+      expect(res.headers.location).toBeUndefined();
+      expect(res.status).toBe(401);
+      expect(res.text).toContain('Email unrecognized.');
+    });
+
+    it('reports a gift that has not shipped with status 400 and marks nothing', async () => {
+      const { calls } = connectSucceeds({
+        events: { count: 1 },
+        participants: { docs: [{ _id: 'a', email: 'ann@x.com', giftShipped: false }] }
+      });
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Your gift has not yet shipped.');
+      expect(calls.updateOne).toHaveLength(0);
+    });
+
+    it('does not log the request body or the participant email', async () => {
+      connectSucceeds({
+        events: { count: 1 },
+        participants: { docs: [{ _id: PARTICIPANT_ID, email: 'ann@x.com', giftShipped: true }] }
+      });
+      await post(body);
+      const logged = logSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('ann@x.com');
+      expect(logged).not.toContain('[object Object]');
+    });
+  });
+
+  describe('pages that list participants accept a lower-case event code', () => {
+    const docs = { events: { docs: [{ code: 'ABC' }] }, participants: { docs: [{ _id: 'a', name: 'Ann' }] } };
+
+    it.each(['/message-participant?code=abc', '/report-shipping?code=abc'])('GET %s finds the event', async (path) => {
+      const { calls } = connectSucceeds(docs);
+      const res = await request(app).get(path);
+      expect(res.status).toBe(200);
+      expect(calls.find[0].query).toEqual({ code: 'ABC' });
+    });
+
+    it('responds 404 instead of throwing when the code is repeated', async () => {
+      const res = await request(app).get('/report-shipping?code=abc&code=def');
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe('POST /message-santa and /message-participant limits', () => {
+    it('rejects a message over the length limit and keeps it out of the URL', async () => {
+      connectSucceeds({
+        events: { docs: [{ code: 'ABC', santaAssignments: [{ name: 'Ann', email: 'ann@x.com' }, { name: 'Bob', email: 'bob@x.com' }] }] },
+        participants: { docs: [] }
+      });
+      const res = await request(app)
+        .post('/message-santa')
+        .type('form')
+        .send({ email: 'ann@x.com', messagebody: 'x'.repeat(2001), code: 'abc' });
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(mockSendMails).not.toHaveBeenCalled();
     });
   });
 

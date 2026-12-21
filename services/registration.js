@@ -39,14 +39,13 @@ function validateRegistration(input) {
   if (!code) {
     return { valid: false, message: UNRECOGNIZED_EVENT_CODE_MESSAGE };
   }
-  return {
-    valid: true,
-    details: Object.assign({}, details, {
-      code,
-      spouse: details.spouse || undefined,
-      interests: details.interests || undefined
-    })
-  };
+  const registration = Object.assign({}, details, { code });
+  ['spouse', 'interests'].forEach((field) => {
+    if (!registration[field]) {
+      delete registration[field];
+    }
+  });
+  return { valid: true, details: registration };
 }
 
 function registrationFormValues(input) {
