@@ -94,6 +94,11 @@ function findParticipantByName(participants, name) {
 }
 
 module.exports = {
+  trimmedText,
+  formValues,
+  sameText,
+  MISSING_FIELDS_MESSAGE,
+  INVALID_EMAIL_MESSAGE,
   NOT_STARTED_MESSAGE,
   UNRECOGNIZED_EMAIL_MESSAGE,
   UNRECOGNIZED_RECIPIENT_MESSAGE,
